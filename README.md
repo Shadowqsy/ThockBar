@@ -2,7 +2,7 @@
 
 A tiny macOS menu bar app that plays mechanical keyboard switch sounds as you type, in any app.
 
-- **18 switch profiles** grouped by feel: Creamy & Thocky, Marbly & Poppy, Tactile, Clicky. The default is a creamy *Gateron Oil King*–style thock.
+- **19 switch profiles** grouped by feel: Creamy & Thocky, Marbly & Poppy, Tactile, Clicky. The default is a creamy *Gateron Oil King*–style thock.
 - **Realistic behavior:** a press sound on key-down and a softer release on key-up. Space, Return, Backspace and Shift sound deeper, with a little stabilizer rattle. Each keystroke varies slightly, and holding a key doesn't spam sounds.
 - **Lightweight:** native Swift/SwiftUI with no dependencies. The app is about 250 KB, uses about 20 MB of memory, and idles at 0% CPU (the audio engine sleeps when you stop typing).
 - **Private:** the app only listens for key *down/up* events (read-only). It never records, stores or sends what you type.
@@ -11,11 +11,12 @@ A tiny macOS menu bar app that plays mechanical keyboard switch sounds as you ty
 
 | Creamy & Thocky | Marbly & Poppy | Tactile | Clicky |
 |---|---|---|---|
-| Gateron Oil King | Gateron Yellow | Holy Panda style | Kailh Box Jade |
-| Gateron Ink Black V2 | Cherry MX Red | Boba U4T | Kailh Box White |
-| Gateron Milky Yellow Pro | Akko Lavender Purple | Gateron Brown | Cherry MX Blue |
-| Cherry MX Black (lubed) | Kailh Box Red | Cherry MX Brown | |
-| Novelkeys Cream | | Zealios V2 | |
+| **Buttercream** (ThockBar original, the creamiest) | Gateron Yellow | Holy Panda style | Kailh Box Jade |
+| Gateron Oil King | Cherry MX Red | Boba U4T | Kailh Box White |
+| Gateron Ink Black V2 | Akko Lavender Purple | Gateron Brown | Cherry MX Blue |
+| Gateron Milky Yellow Pro | Kailh Box Red | Cherry MX Brown | |
+| Cherry MX Black (lubed) | | Zealios V2 | |
+| Novelkeys Cream | | | |
 | Durock Alpaca | | | |
 
 > The sounds are **synthesized** in code: an impact excites keycap/plate resonances, plus a plastic tick, housing noise, tactile bump or click jacket. To tune them, an offline fitter matched each sound's measured profile (energy per frequency band, spectral centroid, decay time):
