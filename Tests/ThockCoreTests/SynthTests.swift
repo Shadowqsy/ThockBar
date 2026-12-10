@@ -17,8 +17,8 @@ import Testing
 }
 
 @Test func lineupIsComplete() {
-    #expect(Switches.all.count == 19)
-    #expect(Set(Switches.all.map(\.id)).count == 19)
+    #expect(Switches.all.count == 20)
+    #expect(Set(Switches.all.map(\.id)).count == 20)
     for cat in SwitchCategory.allCases {
         #expect(Switches.all.contains { $0.category == cat })
     }

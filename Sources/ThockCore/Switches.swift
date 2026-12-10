@@ -49,6 +49,9 @@ public enum Switches {
     //    switch's known character (creamy = darker and fuller, marbly = brighter, ...).
     //  - Buttercream is a ThockBar original: the creamiest profile, fitted to a target darker
     //    and softer than Oil King (deep low-mid thock, very little high end or scratch).
+    //  - Abyss is a ThockBar original: the deepest, thockiest profile (centroid ~600 Hz), hand-tuned
+    //    with a 450 Hz body: as deep as stays clearly audible on laptop speakers, long soft ring,
+    //    almost no click.
     //  - Kailh Box White reuses the MX Blue fit with a crisper, higher click.
     public static let all: [SwitchRecipe] = [
         // MARK: Creamy & Thocky linears
@@ -56,6 +59,8 @@ public enum Switches {
               params: .init(pitch: 511, decay: 0.0125, tickFreq: 2988, tickLevel: 1.23, noiseCutoff: 3042, noiseLevel: 2.40)),
         .init(id: "buttercream", name: "Buttercream", category: .creamy, stemColor: 0xFFF1D6,
               params: .init(pitch: 504, decay: 0.0132, tickFreq: 2631, tickLevel: 0.74, noiseCutoff: 5273, noiseLevel: 1.15)),
+        .init(id: "abyss", name: "Abyss", category: .creamy, stemColor: 0x2B1B3D,
+              params: .init(pitch: 450, decay: 0.024, tickFreq: 2000, tickLevel: 1.2, noiseCutoff: 2500, noiseLevel: 0.35)),
         .init(id: "gateron-ink-black-v2", name: "Gateron Ink Black V2", category: .creamy, stemColor: 0x3A3A48,
               params: .init(pitch: 492, decay: 0.0285, tickFreq: 4701, tickLevel: 3.26, noiseCutoff: 4641, noiseLevel: 1.60)),
         .init(id: "gateron-milky-yellow-pro", name: "Gateron Milky Yellow Pro", category: .creamy, stemColor: 0xF2C94C,
