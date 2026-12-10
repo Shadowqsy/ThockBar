@@ -1,4 +1,5 @@
 import AVFoundation
+import OSLog
 import ThockCore
 
 /// Plays pre-rendered switch sounds with low latency through a small pool of player nodes.
@@ -45,7 +46,10 @@ final class SoundEngine {
     }
 
     func play(_ kind: KeyKind, release: Bool) {
-        guard let buffer = buffers[Key(kind: kind, release: release)]?.randomElement() else { return }
+        guard let buffer = buffers[Key(kind: kind, release: release)]?.randomElement() else {
+            log.error("no buffer loaded")
+            return
+        }
         guard ensureRunning() else { return }
 
         let voice = voices[nextVoice]
@@ -75,9 +79,10 @@ final class SoundEngine {
         if engine.isRunning { return true }
         do {
             try engine.start()
+            log.notice("audio engine started, output=\(self.engine.outputNode.outputFormat(forBus: 0).description, privacy: .public)")
             return true
         } catch {
-            NSLog("ThockBar: audio engine failed to start: \(error)")
+            log.error("audio engine failed to start: \(error.localizedDescription, privacy: .public)")
             return false
         }
     }

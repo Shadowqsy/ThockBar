@@ -49,6 +49,7 @@ final class AppState {
         let sound = self.sound
         monitor.onKey = { kind, down in sound.play(kind, release: !down) }
         apply()
+        if CommandLine.arguments.contains("--selftest") { sound.preview() }
     }
 
     func select(_ id: String) {

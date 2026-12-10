@@ -57,10 +57,23 @@ private func lowEnergyRatio(_ s: [Float]) -> Double {
     return low / total
 }
 
+/// Variants should vary a little, not change character: the low-energy share of the
+/// most extreme variant stays within 2x of the switch's average.
+@Test func variantsKeepTheirCharacter() {
+    for r in Switches.all {
+        let ratios = (UInt64(1)...16).map { lowEnergyRatio(Synth.render(r, kind: .normal, release: false, seed: $0)) }
+        let mean = ratios.reduce(0, +) / Double(ratios.count)
+        for x in ratios {
+            #expect(x < mean * 2 && x > mean / 2, "\(r.id): variant \(x) vs mean \(mean)")
+        }
+    }
+}
+
 @Test func stabilizedKeysSoundDeeper() {
     for r in Switches.all {
         var normal = 0.0, stab = 0.0
-        for seed in UInt64(1)...4 {
+        // Average over many variants: each one varies a little, like real keystrokes.
+        for seed in UInt64(1)...16 {
             normal += lowEnergyRatio(Synth.render(r, kind: .normal, release: false, seed: seed))
             stab += lowEnergyRatio(Synth.render(r, kind: .stabilized, release: false, seed: seed))
         }

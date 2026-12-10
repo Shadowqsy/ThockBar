@@ -18,7 +18,11 @@ A tiny macOS menu bar app that plays mechanical keyboard switch sounds as you ty
 | Novelkeys Cream | | Zealios V2 | |
 | Durock Alpaca | | | |
 
-> The sounds are **synthesized** in code, from layered resonances, impact ticks, housing noise, tactile bumps and click jackets tuned for each switch. Each profile is *inspired by* the real switch it's named after. They aren't recordings, and the app isn't affiliated with any of these manufacturers.
+> The sounds are **synthesized** in code: an impact excites keycap/plate resonances, plus a plastic tick, housing noise, tactile bump or click jacket. To tune them, an offline fitter matched each sound's measured profile (energy per frequency band, spectral centroid, decay time):
+> - **Cherry MX Black, Red, Brown and Blue** were fitted to measurements of real recordings (the MIT-licensed [Mechvibes](https://github.com/hainguyents13/mechvibes) packs, used for analysis only and not included).
+> - **The other switches** were fitted to target profiles shifted from the nearest Cherry recording by each switch's known character (creamy = darker and fuller, marbly = brighter, and so on).
+>
+> Each profile is *inspired by* the real switch it's named after. They aren't recordings, and the app isn't affiliated with any of these manufacturers.
 
 ## Install
 

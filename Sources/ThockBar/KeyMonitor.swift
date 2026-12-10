@@ -1,6 +1,9 @@
 import CoreGraphics
 import Foundation
+import OSLog
 import ThockCore
+
+let log = Logger(subsystem: "com.shadowqsy.thockbar", category: "app")
 
 /// Listens (read-only) for key down/up events system-wide via a CGEvent tap.
 /// Only the *kind* of key (normal vs stabilized) is passed on; nothing is stored or logged.
@@ -31,6 +34,9 @@ final class KeyMonitor {
     @discardableResult
     func start() -> Bool {
         if tap != nil { return true }
+        // Without Input Monitoring, tapCreate still succeeds but silently delivers no key
+        // events, so check the permission itself rather than trusting a non-nil tap.
+        guard CGPreflightListenEventAccess() else { return false }
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
@@ -41,13 +47,17 @@ final class KeyMonitor {
             eventsOfInterest: mask,
             callback: keyTapCallback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return false }
+        ) else {
+            log.notice("event tap: create failed (preflight=\(CGPreflightListenEventAccess(), privacy: .public))")
+            return false
+        }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
         self.source = source
+        log.notice("event tap: started")
         return true
     }
 
@@ -62,6 +72,7 @@ final class KeyMonitor {
     fileprivate func handle(_ type: CGEventType, _ event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            log.notice("event tap: disabled by system, re-enabling")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
 
         case .keyDown:
@@ -91,7 +102,11 @@ final class KeyMonitor {
         }
     }
 
+    private var eventCount = 0
+
     private func emit(_ keycode: Int64, down: Bool) {
+        eventCount += 1
+        if eventCount <= 3 { log.notice("key event received (#\(self.eventCount, privacy: .public))") }
         onKey?(Self.stabilizedKeys.contains(keycode) ? .stabilized : .normal, down)
     }
 }

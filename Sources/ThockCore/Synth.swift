@@ -73,12 +73,13 @@ public enum Synth {
         var pingL = p.pingLevel
 
         if kind == .stabilized {
-            pitch *= 0.72; decay *= 1.4; noiseC *= 0.8; tickF *= 0.85
+            // Bigger keycap + stabilizer wires: lower, longer ring.
+            pitch *= 0.9; decay *= 1.5; noiseC *= 0.9; tickF *= 0.85
         }
         if release {
-            // Top-out: lighter, higher, shorter.
-            pitch *= 1.3; decay *= 0.55; tickF *= 1.2; tickL *= 0.8
-            noiseL *= 0.6; bumpL = 0; clickL *= 0.5; pingL *= 0.5
+            // Top-out: stem hits the housing top. Lighter, brighter, shorter.
+            pitch *= 1.7; decay *= 0.7; tickF *= 1.6; tickL *= 1.1
+            noiseL *= 0.6; bumpL = 0; clickL *= 0.6; pingL *= 0.5
         }
 
         var t0 = 0.0005 // bottom-out time (s)
@@ -88,35 +89,37 @@ public enum Synth {
             t0 += (release ? 0.004 : 0.007) * jitter(0.1, &rng)
         }
         if bumpL > 0 {
-            addBump(&out, at: t0, pitch: pitch, level: bumpL, rng: &rng)
+            addBump(&out, at: t0, pitch: pitch, cutoff: kind == .stabilized ? 840 : 1200, level: bumpL, rng: &rng)
             t0 += p.bumpLead * jitter(0.1, &rng)
         }
 
-        // Bottom-out body: damped modes of plate/case.
-        let ratios: [Double] = [1, 2.31, 4.97]
-        let amps: [Double] = [1, 0.5, 0.22]
-        let decays: [Double] = [1, 0.55, 0.3]
+        // Bottom-out body: the impact excites resonances of keycap, plate and case.
+        let ratios: [Double] = [1, 1.83, 3.07, 4.6]
+        let amps: [Double] = [1, 0.75, 0.5, 0.3]
+        let decays: [Double] = [1, 0.8, 0.6, 0.45]
         for i in 0..<ratios.count {
-            addSine(&out, at: t0, freq: pitch * ratios[i] * jitter(0.02, &rng),
-                    decay: decay * decays[i], level: amps[i],
-                    phase: Double.random(in: 0..<0.6, using: &rng))
+            addResonator(&out, at: t0, freq: pitch * ratios[i] * jitter(0.03, &rng),
+                         decay: decay * decays[i], level: amps[i] * jitter(0.15, &rng), rng: &rng)
         }
-        // Impact tick.
-        var bp = Biquad.bandpass(freq: tickF, q: 0.9)
-        addNoise(&out, at: t0, decay: 0.0012, level: tickL * 5, filter: &bp, rng: &rng)
+        // Impact tick: broadband plastic-on-plastic snap. Mostly an impulse so every variant has
+        // the same tonal balance, plus a little noise for texture. The impulse amplitude (2.4)
+        // matches the energy of a 0.9 ms noise burst, so the tick's overall loudness is unchanged.
+        addImpulse(&out, at: t0, freq: tickF, q: 0.7, level: tickL * 15 * 2.4)
+        var bp = Biquad.bandpass(freq: tickF, q: 0.7)
+        addNoise(&out, at: t0, decay: 0.0009, level: tickL * 15 * 0.45, filter: &bp, rng: &rng)
         // Housing noise.
-        var lp = Biquad.lowpass(freq: noiseC, q: 0.707)
-        addNoise(&out, at: t0, decay: decay * 0.8, level: noiseL * 3, filter: &lp, rng: &rng)
+        var housing = Biquad.bandpass(freq: sqrt(400 * noiseC), q: 0.5)
+        addNoise(&out, at: t0, decay: decay * 0.6, level: noiseL * 3, filter: &housing, rng: &rng)
         // Spring ping.
         if pingL > 0 {
-            addSine(&out, at: t0, freq: p.pingFreq * jitter(0.01, &rng), decay: 0.05, level: pingL, phase: 0)
+            addSine(&out, at: t0, freq: p.pingFreq * jitter(0.01, &rng), decay: 0.04, level: pingL, phase: 0)
         }
-        // Stabilizer rattle.
+        // Stabilizer wire rattle.
         if kind == .stabilized {
             var r1 = Biquad.bandpass(freq: 2600, q: 3)
-            addNoise(&out, at: t0 + 0.011 * jitter(0.2, &rng), decay: 0.002, level: 1.1, filter: &r1, rng: &rng)
+            addNoise(&out, at: t0 + 0.011 * jitter(0.2, &rng), decay: 0.002, level: 0.8, filter: &r1, rng: &rng)
             var r2 = Biquad.bandpass(freq: 1900, q: 3)
-            addNoise(&out, at: t0 + 0.021 * jitter(0.2, &rng), decay: 0.0025, level: 0.6, filter: &r2, rng: &rng)
+            addNoise(&out, at: t0 + 0.021 * jitter(0.2, &rng), decay: 0.0025, level: 0.45, filter: &r2, rng: &rng)
         }
 
         applyFades(&out)
@@ -138,6 +141,36 @@ public enum Synth {
         }
     }
 
+    /// A struck resonance: a unit impulse through a high-Q band-pass whose ring time equals
+    /// `decay` (Q = pi * f * tau), normalized so the ring starts at amplitude `level`. An impulse
+    /// (not a noise burst) keeps every variant's tonal balance consistent, like real impacts.
+    private static func addResonator(_ out: inout [Double], at t: Double, freq: Double, decay: Double,
+                                     level: Double, rng: inout SplitMix64) {
+        let f = min(freq, sampleRate * 0.45)
+        let q = max(1, Double.pi * f * decay)
+        var bp = Biquad.bandpass(freq: f, q: q)
+        let start = Int(t * sampleRate)
+        guard start < out.count else { return }
+        // RBJ band-pass impulse response starts at ~sin(w0)/(2Q); undo that.
+        let w0 = 2 * Double.pi * f / sampleRate
+        let g = level * (1 + sin(w0) / (2 * q)) * q / sin(w0)
+        var quiet = 0
+        for i in start..<out.count {
+            let y = bp.process(i == start ? 1 : 0)
+            out[i] += g * y
+            quiet = abs(y) < 1e-7 ? quiet + 1 : 0
+            if quiet > 64 { break }
+        }
+    }
+
+    private static func addImpulse(_ out: inout [Double], at t: Double, freq: Double, q: Double, level: Double) {
+        let start = Int(t * sampleRate)
+        guard start < out.count else { return }
+        var bp = Biquad.bandpass(freq: freq, q: q)
+        let end = min(out.count, start + Int(0.01 * sampleRate))
+        for i in start..<end { out[i] += level * bp.process(i == start ? 1 : 0) }
+    }
+
     private static func addNoise(_ out: inout [Double], at t: Double, decay: Double, level: Double,
                                  filter: inout Biquad, rng: inout SplitMix64) {
         let start = Int(t * sampleRate)
@@ -152,18 +185,19 @@ public enum Synth {
         }
     }
 
-    private static func addBump(_ out: inout [Double], at t: Double, pitch: Double, level: Double, rng: inout SplitMix64) {
-        var lp = Biquad.lowpass(freq: 1200, q: 0.707)
+    private static func addBump(_ out: inout [Double], at t: Double, pitch: Double, cutoff: Double,
+                                level: Double, rng: inout SplitMix64) {
+        var lp = Biquad.lowpass(freq: cutoff, q: 0.707)
         addNoise(&out, at: t, decay: 0.004, level: level * 1.5, filter: &lp, rng: &rng)
         addSine(&out, at: t, freq: pitch * 1.6, decay: 0.006, level: level * 0.3, phase: 0)
     }
 
     private static func addClick(_ out: inout [Double], at t: Double, freq: Double, level: Double, rng: inout SplitMix64) {
         var bp = Biquad.bandpass(freq: freq, q: 6)
-        addNoise(&out, at: t, decay: 0.0015, level: level * 9, filter: &bp, rng: &rng)
+        addNoise(&out, at: t, decay: 0.003, level: level * 22, filter: &bp, rng: &rng)
         addSine(&out, at: t, freq: freq * 0.8, decay: 0.003, level: level * 0.6, phase: 0)
         var bp2 = Biquad.bandpass(freq: freq * 1.3, q: 5)
-        addNoise(&out, at: t + 0.0025, decay: 0.001, level: level * 4, filter: &bp2, rng: &rng)
+        addNoise(&out, at: t + 0.0025, decay: 0.002, level: level * 12, filter: &bp2, rng: &rng)
     }
 
     // MARK: - Helpers
