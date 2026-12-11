@@ -1,7 +1,6 @@
 import AppKit
 import Observation
 import ServiceManagement
-import ThockCore
 
 @MainActor
 @Observable
@@ -15,12 +14,10 @@ final class AppState {
         didSet { defaults.set(enabled, forKey: "enabled"); apply() }
     }
 
-    var selectedID: String {
-        didSet {
-            defaults.set(selectedID, forKey: "selectedSwitch")
-            sound.load(selectedRecipe)
-        }
-    }
+    private(set) var packs: [PackEntry] = []
+    private(set) var selectedID: String
+    /// Shown in the popover when a pack fails to load or import.
+    var errorMessage: String?
 
     var volume: Double {
         didSet { defaults.set(volume, forKey: "volume"); sound.volume = Float(volume) }
@@ -29,32 +26,82 @@ final class AppState {
     private(set) var hasPermission = false
     private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
 
-    var selectedRecipe: SwitchRecipe {
-        Switches.recipe(id: selectedID) ?? Switches.all[0]
-    }
+    var selectedPack: PackEntry? { packs.first { $0.id == selectedID } }
 
     init() {
         defaults.register(defaults: [
             "enabled": true,
-            "selectedSwitch": Switches.defaultID,
+            "selectedPack": PackLibrary.defaultID,
             "volume": 0.8,
         ])
         enabled = defaults.bool(forKey: "enabled")
-        let saved = defaults.string(forKey: "selectedSwitch") ?? Switches.defaultID
-        selectedID = Switches.recipe(id: saved) != nil ? saved : Switches.defaultID
         volume = defaults.double(forKey: "volume")
+        let available = PackLibrary.all()
+        let saved = defaults.string(forKey: "selectedPack") ?? PackLibrary.defaultID
+        selectedID = available.contains { $0.id == saved } ? saved : PackLibrary.defaultID
+        packs = available
 
         sound.volume = Float(volume)
-        sound.load(selectedRecipe)
         let sound = self.sound
-        monitor.onKey = { kind, down in sound.play(kind, release: !down) }
+        monitor.onKey = { keycode, down in sound.play(keycode: keycode, down: down) }
+        loadSelected(preview: CommandLine.arguments.contains("--selftest"))
         apply()
-        if CommandLine.arguments.contains("--selftest") { sound.preview() }
     }
 
     func select(_ id: String) {
-        if id != selectedID { selectedID = id }
-        sound.preview()
+        guard id != selectedID else { sound.preview(); return }
+        selectedID = id
+        defaults.set(id, forKey: "selectedPack")
+        loadSelected(preview: true)
+    }
+
+    /// Opens a file picker for a Mechvibes pack folder or ZIP and imports it.
+    func importPack() {
+        let panel = NSOpenPanel()
+        panel.title = "Import a Mechvibes sound pack"
+        panel.message = "Choose a sound pack folder or ZIP (it contains a config.json)."
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.zip, .folder]
+        panel.allowsMultipleSelection = false
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let entry = try PackLibrary.importPack(from: url)
+            packs = PackLibrary.all()
+            errorMessage = nil
+            select(entry.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func remove(_ entry: PackEntry) {
+        do {
+            try PackLibrary.remove(entry)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        packs = PackLibrary.all()
+        if entry.id == selectedID { select(PackLibrary.defaultID) }
+    }
+
+    private func loadSelected(preview: Bool) {
+        guard let pack = selectedPack ?? packs.first else {
+            errorMessage = "No sound packs found."
+            return
+        }
+        sound.load(folder: pack.folder) { [weak self] result in
+            MainActor.assumeIsolated {
+                switch result {
+                case .success:
+                    self?.errorMessage = nil
+                    if preview { self?.sound.preview() }
+                case .failure(let error):
+                    self?.errorMessage = "Couldn't load \(pack.name): \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     /// Shows the system prompt and opens the Input Monitoring pane.

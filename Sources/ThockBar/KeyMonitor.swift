@@ -1,23 +1,21 @@
 import CoreGraphics
 import Foundation
 import OSLog
-import ThockCore
 
 let log = Logger(subsystem: "com.shadowqsy.thockbar", category: "app")
 
 /// Listens (read-only) for key down/up events system-wide via a CGEvent tap.
-/// Only the *kind* of key (normal vs stabilized) is passed on; nothing is stored or logged.
+/// The keycode is passed straight to the sound engine to pick that key's sound; nothing is
+/// stored or logged.
 final class KeyMonitor {
-    /// Called on the main thread with the key kind and `true` for press, `false` for release.
-    var onKey: ((KeyKind, Bool) -> Void)?
+    /// Called on the main thread with the macOS keycode and `true` for press, `false` for release.
+    var onKey: ((Int64, Bool) -> Void)?
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     /// Modifier keycodes currently held (needed because modifiers only send flagsChanged).
     private var heldModifiers = Set<Int64>()
 
-    /// Space, Return, Delete, L/R Shift, keypad Enter.
-    private static let stabilizedKeys: Set<Int64> = [49, 36, 51, 56, 60, 76]
     /// Shift, Control, Option, Command (left/right), Fn.
     private static let modifierKeys: Set<Int64> = [56, 60, 59, 62, 58, 61, 55, 54, 63]
     private static let capsLock: Int64 = 57
@@ -107,7 +105,7 @@ final class KeyMonitor {
     private func emit(_ keycode: Int64, down: Bool) {
         eventCount += 1
         if eventCount <= 3 { log.notice("key event received (#\(self.eventCount, privacy: .public))") }
-        onKey?(Self.stabilizedKeys.contains(keycode) ? .stabilized : .normal, down)
+        onKey?(keycode, down)
     }
 }
 

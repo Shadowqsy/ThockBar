@@ -15,6 +15,8 @@ cp "$BIN" "$APP/Contents/MacOS/ThockBar"
 strip -x "$APP/Contents/MacOS/ThockBar"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp -R Resources/Packs "$APP/Contents/Resources/Packs"
+cp LICENSE-SOUNDS.md "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 

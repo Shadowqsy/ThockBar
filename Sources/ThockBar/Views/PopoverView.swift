@@ -1,5 +1,4 @@
 import SwiftUI
-import ThockCore
 
 struct PopoverView: View {
     @Bindable var state: AppState
@@ -14,11 +13,18 @@ struct PopoverView: View {
                 permissionCard
             }
 
+            if let message = state.errorMessage {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             ScrollView {
                 GlassEffectContainer(spacing: 8) {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(SwitchCategory.allCases, id: \.self) { category in
-                            section(category)
+                        ForEach(PackLibrary.groupOrder, id: \.self) { group in
+                            section(group)
                         }
                     }
                     .padding(2)
@@ -44,7 +50,7 @@ struct PopoverView: View {
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text("ThockBar").font(.headline)
-                Text(state.enabled ? state.selectedRecipe.name : "Paused")
+                Text(state.enabled ? (state.selectedPack.map { "\($0.name) · \($0.subtitle)" } ?? "") : "Paused")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -75,17 +81,40 @@ struct PopoverView: View {
         .glassEffect(.regular.tint(.orange.opacity(0.2)), in: .rect(cornerRadius: 12))
     }
 
-    private func section(_ category: SwitchCategory) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(category.title.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 2)
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(Switches.all.filter { $0.category == category }) { recipe in
-                    SwitchCard(recipe: recipe, selected: recipe.id == state.selectedID) {
-                        state.select(recipe.id)
+    private func section(_ group: String) -> some View {
+        let packs = state.packs.filter { $0.group == group }
+        let isImported = group == PackLibrary.importedGroup
+        return VStack(alignment: .leading, spacing: 6) {
+            if !packs.isEmpty || isImported {
+                HStack {
+                    Text(group.uppercased())
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if isImported {
+                        Button { state.importPack() } label: {
+                            Label("Import Pack…", systemImage: "plus")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.mini)
+                        .help("Add a Mechvibes-format sound pack (folder or ZIP), e.g. from mechvibes.com")
                     }
+                }
+                .padding(.horizontal, 2)
+            }
+            if isImported && packs.isEmpty {
+                Text("Import Mechvibes packs (folder or ZIP) to add more switches, like creamy or thocky ones from mechvibes.com.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 2)
+            }
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(packs) { pack in
+                    PackCard(pack: pack, selected: pack.id == state.selectedID,
+                             action: { state.select(pack.id) },
+                             onRemove: pack.isBundled ? nil : { state.remove(pack) })
                 }
             }
         }
@@ -109,6 +138,10 @@ struct PopoverView: View {
             .toggleStyle(.checkbox)
             .font(.caption)
             Spacer()
+            Link("Sounds: Mechvibes, CC BY 4.0", destination: URL(string: "https://mechvibes.com")!)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .help("Keyboard sounds from Mechvibes (https://mechvibes.com), licensed CC BY 4.0. Trimmed and re-encoded by ThockBar.")
             Button("Quit") { NSApplication.shared.terminate(nil) }
                 .buttonStyle(.glass)
                 .controlSize(.small)

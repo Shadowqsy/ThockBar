@@ -1,30 +1,11 @@
 # ThockBar ⌨️
 
-A tiny macOS menu bar app that plays mechanical keyboard switch sounds as you type, in any app.
+A tiny macOS menu bar app that plays **real recorded mechanical keyboard sounds** as you type, in any app.
 
-- **20 switch profiles** grouped by feel: Creamy & Thocky, Marbly & Poppy, Tactile, Clicky. The default is a creamy *Gateron Oil King*–style thock.
-- **Realistic behavior:** a press sound on key-down and a softer release on key-up. Space, Return, Backspace and Shift sound deeper, with a little stabilizer rattle. Each keystroke varies slightly, and holding a key doesn't spam sounds.
-- **Lightweight:** native Swift/SwiftUI with no dependencies. The app is about 250 KB, uses about 20 MB of memory, and idles at 0% CPU (the audio engine sleeps when you stop typing).
-- **Private:** the app only listens for key *down/up* events (read-only). It never records, stores or sends what you type.
-
-## Switch lineup
-
-| Creamy & Thocky | Marbly & Poppy | Tactile | Clicky |
-|---|---|---|---|
-| Gateron Oil King | Gateron Yellow | Holy Panda style | Kailh Box Jade |
-| **Buttercream** (ThockBar original, extra creamy) | Cherry MX Red | Boba U4T | Kailh Box White |
-| **Abyss** (ThockBar original, the deepest thock) | Akko Lavender Purple | Gateron Brown | Cherry MX Blue |
-| Gateron Ink Black V2 | Kailh Box Red | Cherry MX Brown | |
-| Gateron Milky Yellow Pro | | Zealios V2 | |
-| Cherry MX Black (lubed) | | | |
-| Novelkeys Cream | | | |
-| Durock Alpaca | | | |
-
-> The sounds are **synthesized** in code: an impact excites keycap/plate resonances, plus a plastic tick, housing noise, tactile bump or click jacket. To tune them, an offline fitter matched each sound's measured profile (energy per frequency band, spectral centroid, decay time):
-> - **Cherry MX Black, Red, Brown and Blue** were fitted to measurements of real recordings (the MIT-licensed [Mechvibes](https://github.com/hainguyents13/mechvibes) packs, used for analysis only and not included).
-> - **The other switches** were fitted to target profiles shifted from the nearest Cherry recording by each switch's known character (creamy = darker and fuller, marbly = brighter, and so on).
->
-> Each profile is *inspired by* the real switch it's named after. They aren't recordings, and the app isn't affiliated with any of these manufacturers.
+- **11 real recordings built in:** Cherry MX Black, Red, Brown and Blue (on ABS and PBT keycaps), Topre Purple Hybrid, and Everglide Crystal Purple, Oreo and Oreo Classic. Each key plays its own recorded press on key-down and its own release on key-up.
+- **Import more packs:** any [Mechvibes](https://mechvibes.com)-format sound pack (folder or ZIP, config v1 or v2) works. mechvibes.com has many community packs, including creamy and thocky ones.
+- **Lightweight:** native Swift/SwiftUI with no dependencies. The app is about 5 MB, uses about 25 MB of memory, and idles at 0% CPU (the audio engine sleeps when you stop typing).
+- **Private:** the app only listens for key down/up events (read-only) to pick each key's sound. It never records, stores or sends what you type.
 
 ## Install
 
@@ -45,21 +26,30 @@ On first launch, click the keyboard icon in the menu bar, then click **Grant Acc
 
 Click the menu bar icon to:
 - turn sounds on or off
-- pick a switch (clicking a card also plays a preview)
+- pick a sound pack (clicking a card also plays a preview)
+- **Import Pack…** to add a Mechvibes pack (right-click an imported pack to remove it)
 - adjust the volume
 - turn on Launch at login (off by default)
+
+Imported packs are stored in `~/Library/Application Support/ThockBar/Packs/`.
 
 ## Develop
 
 ```sh
 swift build          # debug build
 ./test.sh            # run the tests (adds Swift Testing paths when only Command Line Tools are installed)
+swift scripts/make-icon.swift "$PWD"                      # regenerate the app icon
+swift scripts/compact-pack.swift <mechvibes-pack> <out>  # trim + re-encode a pack for bundling
 ```
 
-- `Sources/ThockCore/Synth.swift`: the procedural switch synthesizer
-- `Sources/ThockCore/Switches.swift`: the switch recipes. Add a switch by appending a `SwitchRecipe`.
-- `Sources/ThockBar/`: key listener (CGEvent tap), audio engine and SwiftUI popover
+- `Sources/ThockCore/`: sound pack config parsing (Mechvibes v1/v2, single/multi) and key-name mapping
+- `Sources/ThockBar/`: key listener (CGEvent tap), audio engine, pack library and SwiftUI popover
+- `Resources/Packs/`: the bundled packs
 
-## License
+## Credits and license
 
-MIT
+Keyboard sounds from Mechvibes (https://mechvibes.com), recorded by Hai Nguyen, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ThockBar trimmed them to the
+keystroke sounds and re-encoded them; see [LICENSE-SOUNDS.md](LICENSE-SOUNDS.md).
+
+ThockBar's code is MIT licensed (see [LICENSE](LICENSE)).

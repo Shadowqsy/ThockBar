@@ -1,13 +1,13 @@
 import SwiftUI
-import ThockCore
 
-struct SwitchCard: View {
-    let recipe: SwitchRecipe
+struct PackCard: View {
+    let pack: PackEntry
     let selected: Bool
     let action: () -> Void
+    var onRemove: (() -> Void)?
 
     var body: some View {
-        let stem = Color(hex: recipe.stemColor)
+        let stem = Color(hex: pack.stemColor)
         Button(action: action) {
             HStack(spacing: 8) {
                 Circle()
@@ -15,13 +15,14 @@ struct SwitchCard: View {
                     .frame(width: 12, height: 12)
                     .overlay(Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(recipe.name)
+                    Text(pack.name)
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Text(recipe.category.subtitle)
+                    Text(pack.subtitle)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if selected {
@@ -39,7 +40,13 @@ struct SwitchCard: View {
             selected ? .regular.tint(stem.opacity(0.35)).interactive() : .regular.interactive(),
             in: .rect(cornerRadius: 10)
         )
-        .help("Inspired by \(recipe.name). Click to select and preview.")
+        .help(pack.isBundled ? "Recorded \(pack.name), \(pack.subtitle). Click to select and preview."
+                             : "\(pack.name). Click to select and preview; right-click to remove.")
+        .contextMenu {
+            if let onRemove {
+                Button("Remove Pack", role: .destructive, action: onRemove)
+            }
+        }
     }
 }
 
