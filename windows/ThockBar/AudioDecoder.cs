@@ -11,6 +11,9 @@ namespace ThockBar
     /// <summary>Decodes a pack's audio file (OGG, WAV, MP3, M4A/AAC, FLAC) to mono float samples.</summary>
     static class AudioDecoder
     {
+        /// <summary>Set by the pack check to report each file's decoded format and level.</summary>
+        [ThreadStatic] public static Action<string> LevelReport;
+
         public static float[] DecodeMono(string path, int rate)
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
@@ -33,7 +36,10 @@ namespace ThockBar
             Mp4Gapless.Info gapless = null;
             if (ext == ".m4a" || ext == ".mp4" || ext == ".m4b" || ext == ".aac")
                 try { gapless = Mp4Gapless.Read(File.ReadAllBytes(path)); } catch { }
-            using (var r = new MediaFoundationReader(path)) return ReadAll(r.ToSampleProvider(), rate, gapless);
+            // Float output, like Apple's decoder: AAC can decode above full scale, and the default
+            // 16-bit output clips those peaks (and comes out quieter).
+            var settings = new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true };
+            using (var r = new MediaFoundationReader(path, settings)) return ReadAll(r.ToSampleProvider(), rate, gapless);
         }
 
         static float[] ReadAll(ISampleProvider source, int rate, Mp4Gapless.Info gapless = null)
@@ -51,6 +57,12 @@ namespace ThockBar
             {
                 if (gapless != null) Log.Write($"trimmed {skip} priming frames (gapless info: {gapless.Delay} delay, {gapless.Frames} frames, decoded {frames})");
                 native = native.GetRange((int)(skip * channels), (int)(keep * channels));
+            }
+            if (LevelReport != null)
+            {
+                float peak = 0; double sum = 0;
+                foreach (var v in native) { peak = Math.Max(peak, Math.Abs(v)); sum += (double)v * v; }
+                LevelReport($"{channels} ch {source.WaveFormat.SampleRate} Hz {source.WaveFormat.Encoding} {native.Count / channels} frames peak {peak:0.0000} rms {Math.Sqrt(sum / Math.Max(1, native.Count)):0.00000}");
             }
             ISampleProvider buffered = new BufferProvider(native.ToArray(), source.WaveFormat);
             ISampleProvider mono = channels == 1 ? buffered : new DownmixToMono(buffered);

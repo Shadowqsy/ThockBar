@@ -33,6 +33,7 @@ namespace ThockBar
             foreach (var entry in packs)
             {
                 var sw = Stopwatch.StartNew();
+                AudioDecoder.LevelReport = line => report.AppendLine($"     {entry.Id} decoded: {line}");
                 try
                 {
                     var (pack, sounds) = SoundEngine.Prepare(entry.Folder);
