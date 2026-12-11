@@ -32,6 +32,9 @@ public struct SynthParams: Sendable {
     public var pingLevel: Double
     /// Spring ping frequency (Hz).
     public var pingFreq: Double
+    /// Sharpness of the body resonances. Low (1-3) = broad, noisy thud like real switches;
+    /// high = pitched ringing (sounds like water drops).
+    public var bodyQ: Double
 
     public init(
         pitch: Double, decay: Double,
@@ -39,7 +42,8 @@ public struct SynthParams: Sendable {
         noiseCutoff: Double, noiseLevel: Double,
         bumpLevel: Double = 0, bumpLead: Double = 0,
         clickLevel: Double = 0, clickFreq: Double = 4000,
-        pingLevel: Double = 0, pingFreq: Double = 5000
+        pingLevel: Double = 0, pingFreq: Double = 5000,
+        bodyQ: Double = 2
     ) {
         self.pitch = pitch; self.decay = decay
         self.tickFreq = tickFreq; self.tickLevel = tickLevel
@@ -47,6 +51,7 @@ public struct SynthParams: Sendable {
         self.bumpLevel = bumpLevel; self.bumpLead = bumpLead
         self.clickLevel = clickLevel; self.clickFreq = clickFreq
         self.pingLevel = pingLevel; self.pingFreq = pingFreq
+        self.bodyQ = bodyQ
     }
 }
 
@@ -77,8 +82,9 @@ public enum Synth {
             pitch *= 0.9; decay *= 1.5; noiseC *= 0.9; tickF *= 0.85
         }
         if release {
-            // Top-out: stem hits the housing top. Lighter, brighter, shorter.
-            pitch *= 1.7; decay *= 0.7; tickF *= 1.6; tickL *= 1.1
+            // Top-out: stem hits the housing top. Lighter and shorter, a little brighter; no
+            // big pitch jump (that made every keystroke go "thock...plink").
+            pitch *= 1.15; decay *= 0.6; tickF *= 1.3; tickL *= 1.1
             noiseL *= 0.6; bumpL = 0; clickL *= 0.6; pingL *= 0.5
         }
 
@@ -93,13 +99,26 @@ public enum Synth {
             t0 += p.bumpLead * jitter(0.1, &rng)
         }
 
-        // Bottom-out body: the impact excites resonances of keycap, plate and case.
+        // Bottom-out body: the impact excites broad resonances of keycap, plate and case. Driven
+        // by a short noise burst through low-Q filters, so it thuds instead of ringing a pitch.
         let ratios: [Double] = [1, 1.83, 3.07, 4.6]
         let amps: [Double] = [1, 0.75, 0.5, 0.3]
-        let decays: [Double] = [1, 0.8, 0.6, 0.45]
-        for i in 0..<ratios.count {
-            addResonator(&out, at: t0, freq: pitch * ratios[i] * jitter(0.03, &rng),
-                         decay: decay * decays[i], level: amps[i] * jitter(0.15, &rng), rng: &rng)
+        var formants: [(Biquad, Double)] = ratios.indices.map { i in
+            let f = pitch * ratios[i] * jitter(0.03, &rng)
+            // Normalize for bandwidth so `amps` set loudness regardless of Q and frequency.
+            let g = amps[i] * jitter(0.15, &rng) * sqrt(p.bodyQ * sampleRate / (Double.pi * min(f, sampleRate * 0.45)))
+            return (Biquad.bandpass(freq: f, q: p.bodyQ), g * 0.35)
+        }
+        do {
+            let start = Int(t0 * sampleRate)
+            let attack = 0.0003 * sampleRate
+            for i in start..<out.count {
+                let n = Double(i - start)
+                let env = exp(-n / (decay * sampleRate)) * (1 - exp(-n / attack))
+                if env < 1e-5 && n > attack { break }
+                let x = Double.random(in: -1...1, using: &rng) * env
+                for k in formants.indices { out[i] += formants[k].1 * formants[k].0.process(x) }
+            }
         }
         // Impact tick: broadband plastic-on-plastic snap. Mostly an impulse so every variant has
         // the same tonal balance, plus a little noise for texture. The impulse amplitude (2.4)
@@ -114,8 +133,11 @@ public enum Synth {
         if pingL > 0 {
             addSine(&out, at: t0, freq: p.pingFreq * jitter(0.01, &rng), decay: 0.04, level: pingL, phase: 0)
         }
-        // Stabilizer wire rattle.
         if kind == .stabilized {
+            // Long keycap + stabilizer housings bottoming out: a soft, broad low thump.
+            var thump = Biquad.bandpass(freq: pitch * 0.55, q: 1.5)
+            addNoise(&out, at: t0, decay: decay, level: 0.9, filter: &thump, rng: &rng)
+            // Stabilizer wire rattle.
             var r1 = Biquad.bandpass(freq: 2600, q: 3)
             addNoise(&out, at: t0 + 0.011 * jitter(0.2, &rng), decay: 0.002, level: 0.8, filter: &r1, rng: &rng)
             var r2 = Biquad.bandpass(freq: 1900, q: 3)

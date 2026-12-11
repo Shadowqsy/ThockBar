@@ -57,14 +57,15 @@ private func lowEnergyRatio(_ s: [Float]) -> Double {
     return low / total
 }
 
-/// Variants should vary a little, not change character: the low-energy share of the
-/// most extreme variant stays within 2x of the switch's average.
+/// Variants should vary like real keystrokes do, not change character. Across the 26 letter
+/// keys of the real Cherry recordings, the low-energy share ranged ~0.3x-2.6x of its mean
+/// (one MX Brown key reached 6.6x), so each variant must stay within 0.35x-2.7x.
 @Test func variantsKeepTheirCharacter() {
     for r in Switches.all {
         let ratios = (UInt64(1)...16).map { lowEnergyRatio(Synth.render(r, kind: .normal, release: false, seed: $0)) }
         let mean = ratios.reduce(0, +) / Double(ratios.count)
         for x in ratios {
-            #expect(x < mean * 2 && x > mean / 2, "\(r.id): variant \(x) vs mean \(mean)")
+            #expect(x < mean * 2.7 && x > mean * 0.35, "\(r.id): variant \(x) vs mean \(mean)")
         }
     }
 }
@@ -78,5 +79,39 @@ private func lowEnergyRatio(_ s: [Float]) -> Double {
             stab += lowEnergyRatio(Synth.render(r, kind: .stabilized, release: false, seed: seed))
         }
         #expect(stab > normal, "\(r.id): stabilized not deeper")
+    }
+}
+
+/// Spectral flatness (200 Hz-10 kHz) of the first 2048 samples after onset, by plain DFT.
+/// Noise-like thuds score ~0.05-0.3 (real switch recordings measured 0.05-0.29); pitched
+/// ringing that sounds like water drops scores ~0.01.
+private func flatness(_ s: [Float]) -> Double {
+    let peak = s.map { abs($0) }.max() ?? 0
+    let on = max(0, (s.firstIndex { abs($0) > peak * 0.1 } ?? 0) - 48)
+    let n = 2048
+    var x = [Double](repeating: 0, count: n)
+    for i in 0..<n where on + i < s.count {
+        x[i] = Double(s[on + i]) * (0.5 - 0.5 * cos(2 * Double.pi * Double(i) / Double(n)))
+    }
+    var logSum = 0.0, sum = 0.0, count = 0.0
+    for k in 1..<(n / 2) {
+        let hz = Double(k) * Synth.sampleRate / Double(n)
+        guard hz >= 200 && hz <= 10_000 else { continue }
+        var re = 0.0, im = 0.0
+        let w = 2 * Double.pi * Double(k) / Double(n)
+        for i in 0..<n { re += x[i] * cos(w * Double(i)); im -= x[i] * sin(w * Double(i)) }
+        let p = re * re + im * im + 1e-20
+        logSum += log(p); sum += p; count += 1
+    }
+    return exp(logSum / count) / (sum / count)
+}
+
+@Test func switchesThudInsteadOfRingingLikeWaterDrops() {
+    for r in Switches.all {
+        for release in [false, true] {
+            var f = 0.0
+            for seed in UInt64(1)...3 { f += flatness(Synth.render(r, kind: .normal, release: release, seed: seed)) / 3 }
+            #expect(f > 0.04, "\(r.id) \(release ? "release" : "press") is too tonal: flatness \(f)")
+        }
     }
 }
