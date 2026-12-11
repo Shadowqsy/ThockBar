@@ -31,6 +31,8 @@ ThockBar opens its window and adds a ⌨️ keyboard icon to the right end of th
 
 **Left-click** the tray icon to open ThockBar:
 
+<img src="docs/windows.png" width="300" alt="The ThockBar window on Windows: on/off switch, pack list, Import Pack, volume, Start with Windows">
+
 | | |
 |---|---|
 | **Switch** (top right) | Turn the sounds on or off. |

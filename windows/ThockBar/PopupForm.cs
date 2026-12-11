@@ -103,6 +103,9 @@ namespace ThockBar
             get { var cp = base.CreateParams; cp.ClassStyle |= 0x00020000; /* CS_DROPSHADOW */ return cp; }
         }
 
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
@@ -206,6 +209,7 @@ namespace ThockBar
             toggle.Theme = theme;
             list.Theme = theme;
             list.BackColor = theme.Background;
+            try { SetWindowTheme(list.Handle, theme.Dark ? "DarkMode_Explorer" : "Explorer", null); } catch { } // dark scrollbar
             Invalidate(true);
         }
     }
@@ -214,6 +218,7 @@ namespace ThockBar
     sealed class Theme
     {
         public Color Background, Card, CardHover, Text, SubText, Border, Accent;
+        public bool Dark;
         /// <summary>Overrides the Windows setting (smoke test screenshots).</summary>
         public static bool? Force;
 
@@ -230,7 +235,7 @@ namespace ThockBar
                 catch { }
             }
             return dark
-                ? new Theme { Background = Color.FromArgb(32, 32, 34), Card = Color.FromArgb(44, 44, 48), CardHover = Color.FromArgb(56, 56, 62),
+                ? new Theme { Dark = true, Background = Color.FromArgb(32, 32, 34), Card = Color.FromArgb(44, 44, 48), CardHover = Color.FromArgb(56, 56, 62),
                               Text = Color.FromArgb(240, 240, 242), SubText = Color.FromArgb(160, 160, 168), Border = Color.FromArgb(64, 64, 70),
                               Accent = Color.FromArgb(0x9B, 0x6B, 0xD6) }
                 : new Theme { Background = Color.FromArgb(249, 249, 251), Card = Color.White, CardHover = Color.FromArgb(240, 238, 246),
