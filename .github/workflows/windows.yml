@@ -30,7 +30,8 @@ jobs:
         shell: pwsh
         run: |
           $report = Join-Path $PWD 'check-packs.txt'
-          $p = Start-Process -FilePath out/ThockBar/ThockBar.exe -ArgumentList '--check-packs', "`"$report`"" -Wait -PassThru
+          $expected = Join-Path $PWD 'windows/expected-pack-stats.txt'
+          $p = Start-Process -FilePath out/ThockBar/ThockBar.exe -ArgumentList '--check-packs', "`"$report`"", "`"$expected`"" -Wait -PassThru
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "pack check failed ($($p.ExitCode))" }
 

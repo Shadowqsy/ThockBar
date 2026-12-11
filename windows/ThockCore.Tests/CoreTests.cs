@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using ThockCore;
 using Xunit;
 
@@ -267,5 +268,35 @@ public class ReleaseAndLoudnessTests
         Assert.Contains("1 keys borrowed", sounds.Summary);
         Assert.NotNull(sounds.For("F5", pack)); // undefined keys fall back to a letter
         Assert.True(sounds.Keys.Values.All(k => k.Press.Max(x => Math.Abs(x)) <= 0.951f));
+    }
+}
+
+public class GaplessTests
+{
+    [Fact]
+    public void ReadsTheEncoderDelayOfTheBundledAac()
+    {
+        var path = Path.Combine(SoundPackTests.RepoRoot(), "Resources", "Packs", "cherrymx-black-pbt", "sound.m4a");
+        var info = Mp4Gapless.Read(File.ReadAllBytes(path));
+        Assert.NotNull(info);
+        Assert.Equal(2112, info.Delay);
+        Assert.Equal(398, info.Padding);
+        Assert.Equal(793138, info.Frames);
+    }
+
+    [Fact]
+    public void TrimsPrimingOnlyWhenTheDecoderKeptIt()
+    {
+        var info = new Mp4Gapless.Info(2112, 398, 793138);
+        Assert.Equal((2112L, 793138L), Mp4Gapless.Trim(info, 2112 + 793138 + 398)); // Media Foundation: priming kept
+        Assert.Equal((2112L, 793138L), Mp4Gapless.Trim(info, 2112 + 793138 + 1024)); // ...with a whole extra frame
+        Assert.Equal((0L, 793138L), Mp4Gapless.Trim(info, 793138));                  // already gapless
+        Assert.Equal((0L, 500L), Mp4Gapless.Trim(null, 500));                       // no tag
+    }
+
+    [Fact]
+    public void FilesWithoutTheTagAreLeftAlone()
+    {
+        Assert.Null(Mp4Gapless.Read(Encoding.ASCII.GetBytes("ftypM4A  no tag here")));
     }
 }

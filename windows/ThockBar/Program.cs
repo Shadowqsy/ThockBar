@@ -14,7 +14,10 @@ namespace ThockBar
         static int Main(string[] args)
         {
             if (args.Contains("--check-packs"))
-                return PackCheck.Run(args.SkipWhile(a => a != "--check-packs").Skip(1).FirstOrDefault());
+            {
+                var rest = args.SkipWhile(a => a != "--check-packs").Skip(1).ToArray();
+                return PackCheck.Run(rest.ElementAtOrDefault(0), rest.ElementAtOrDefault(1));
+            }
 
             using (var mutex = new Mutex(true, @"Local\ThockBar.SingleInstance", out bool first))
             {

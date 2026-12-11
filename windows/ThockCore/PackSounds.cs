@@ -107,7 +107,7 @@ namespace ThockCore
             }
             if (keys.Count == 0) throw SoundPackException.NoKeys();
             Keys = keys;
-            Summary = $"gain {gain:0.00}x; releases: {releaseCache.Count} recorded, {splitCount} split from taps, " +
+            Summary = $"gain {gain.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}x; releases: {releaseCache.Count} recorded, {splitCount} split from taps, " +
                       $"{needRelease.Count - derived} keys borrowed, {derived} derived";
         }
 
