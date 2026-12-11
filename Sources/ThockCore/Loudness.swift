@@ -15,7 +15,7 @@ public enum Loudness {
     /// Typical keystroke level the packs are brought to: -28 dBFS, where the bundled Cherry MX
     /// recordings already sit. Keystrokes peak 15-20 dB above this, so higher targets force
     /// many clips to be turned down individually (at -28 dBFS: under 2% of 3,600 clips).
-    public static let target: Float = 0.035
+    public static let target: Float = 0.04
 
     /// One gain for a whole pack, so its keys keep their balance (press vs release, Space vs
     /// letters): brings the median press to `target`. Bounded to 1/8x-20x (packs on Mechvibes

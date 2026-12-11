@@ -42,6 +42,12 @@ for seg in ordered {
     packed += [Float](repeating: 0, count: gap)
 }
 
+// Headroom: AAC overshoots the source's peaks by a dB or two, and some recordings already
+// touch full scale, so decoders that clip at 1.0 (Windows Media Foundation) would distort the
+// loudest clicks. Bring peaks down to -3 dBFS; playback levels every pack anyway.
+let packedPeak = packed.map { abs($0) }.max() ?? 0
+if packedPeak > 0.708 { let g = 0.708 / packedPeak; for i in packed.indices { packed[i] *= g } }
+
 // Encode AAC (m4a). ExtAudioFile records encoder priming, so reads line up with the timings.
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 let outAudio = out.appendingPathComponent("sound.m4a")
