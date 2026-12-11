@@ -18,8 +18,8 @@ namespace ThockBar
         readonly Label title = new Label(), status = new Label(), error = new Label(), volumeLabel = new Label();
         readonly Toggle toggle = new Toggle();
         readonly PackList list;
-        readonly Button importButton = new Button(), quitButton = new Button();
-        readonly TrackBar volume = new TrackBar();
+        readonly FlatButton importButton = new FlatButton(), quitButton = new FlatButton();
+        readonly Slider volume = new Slider();
         readonly CheckBox startWithWindows = new CheckBox();
         readonly LinkLabel credits = new LinkLabel();
         readonly Panel header = new Panel(), footer = new Panel(), listHost = new Panel();
@@ -43,7 +43,7 @@ namespace ThockBar
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Hide(); };
 
             // Header: title, current pack, on/off switch.
-            header.Dock = DockStyle.Top; header.Height = 66;
+            header.Dock = DockStyle.Top; header.Size = new Size(360, 66); // full width before anchoring the switch
             title.Text = "ThockBar"; title.Font = new Font("Segoe UI Semibold", 13f); title.AutoSize = true; title.Location = new Point(16, 10);
             status.AutoSize = false; status.Location = new Point(18, 38); status.Size = new Size(260, 20); status.AutoEllipsis = true;
             toggle.Location = new Point(360 - 16 - 46, 22); toggle.Size = new Size(46, 24); toggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -58,12 +58,11 @@ namespace ThockBar
             listHost.Controls.Add(list);
 
             // Footer: import, volume, start with Windows, credits, quit.
-            footer.Dock = DockStyle.Bottom; footer.Height = 156;
+            footer.Dock = DockStyle.Bottom; footer.Size = new Size(360, 156);
             importButton.Text = "Import Pack…"; importButton.Location = new Point(16, 10); importButton.Size = new Size(328, 32);
-            importButton.FlatStyle = FlatStyle.Flat; importButton.Click += (s, e) => ChooseAndImport();
+            importButton.Click += (s, e) => ChooseAndImport();
             volumeLabel.Text = "Volume"; volumeLabel.AutoSize = true; volumeLabel.Location = new Point(16, 58);
-            volume.Minimum = 0; volume.Maximum = 100; volume.TickStyle = TickStyle.None; volume.AutoSize = false;
-            volume.Location = new Point(76, 52); volume.Size = new Size(268, 30);
+            volume.Location = new Point(76, 52); volume.Size = new Size(268, 30); volume.AccessibleName = "Volume";
             volume.ValueChanged += (s, e) => { if (!updating) app.Volume = volume.Value / 100f; };
             volume.MouseUp += (s, e) => app.Preview();
             startWithWindows.Text = "Start with Windows"; startWithWindows.AutoSize = true; startWithWindows.Location = new Point(16, 90);
@@ -76,7 +75,7 @@ namespace ThockBar
             credits.Text = "Sounds: Mechvibes, CC BY 4.0"; credits.AutoSize = true; credits.Location = new Point(16, 124);
             credits.LinkClicked += (s, e) => Open("https://mechvibes.com");
             quitButton.Text = "Quit"; quitButton.Size = new Size(72, 28); quitButton.Location = new Point(360 - 16 - 72, 118);
-            quitButton.FlatStyle = FlatStyle.Flat; quitButton.Click += (s, e) => app.Quit();
+            quitButton.Click += (s, e) => app.Quit();
             footer.Controls.AddRange(new Control[] { importButton, volumeLabel, volume, startWithWindows, credits, quitButton });
 
             // Docking: the last control added is docked first.
@@ -201,13 +200,9 @@ namespace ThockBar
             status.ForeColor = theme.SubText;
             volumeLabel.ForeColor = theme.Text;
             startWithWindows.ForeColor = theme.Text;
-            volume.BackColor = theme.Background;
+            volume.Theme = theme;
             credits.LinkColor = theme.SubText; credits.ActiveLinkColor = theme.Text; credits.VisitedLinkColor = theme.SubText;
-            foreach (var b in new[] { importButton, quitButton })
-            {
-                b.BackColor = theme.Card; b.ForeColor = theme.Text;
-                b.FlatAppearance.BorderColor = theme.Border; b.FlatAppearance.MouseOverBackColor = theme.CardHover;
-            }
+            importButton.Theme = theme; quitButton.Theme = theme;
             toggle.Theme = theme;
             list.Theme = theme;
             list.BackColor = theme.Background;
@@ -256,6 +251,106 @@ namespace ThockBar
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
+        }
+    }
+
+    /// <summary>A rounded button drawn in the theme's colors (native buttons ignore dark mode).</summary>
+    sealed class FlatButton : Control
+    {
+        bool hover, pressed;
+        Theme theme = Theme.Current();
+        public Theme Theme { get => theme; set { theme = value; Invalidate(); } }
+
+        public FlatButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); AccessibleName = Text; Invalidate(); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; pressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); pressed = true; Invalidate(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? theme.Background);
+            var r = new RectangleF(0.5f, 0.5f, Width - 2, Height - 2);
+            var fill = pressed ? Theme.Mix(theme.CardHover, theme.Accent, 0.15f) : hover ? theme.CardHover : theme.Card;
+            using (var path = Theme.Rounded(r, 6 * DeviceDpi / 96f))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                using (var pen = new Pen(Focused ? theme.Accent : theme.Border)) g.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+    }
+
+    /// <summary>A volume slider (0–100) drawn in the theme's colors.</summary>
+    sealed class Slider : Control
+    {
+        int value;
+        bool dragging;
+        Theme theme = Theme.Current();
+        public Theme Theme { get => theme; set { theme = value; Invalidate(); } }
+        public event EventHandler ValueChanged;
+
+        public Slider()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.Slider;
+        }
+
+        public int Value
+        {
+            get => value;
+            set
+            {
+                int v = Math.Max(0, Math.Min(100, value));
+                if (v == this.value) return;
+                this.value = v; AccessibleDescription = v + "%"; Invalidate();
+                ValueChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        float Knob => 16 * DeviceDpi / 96f;
+        void SetFromX(int x) { float left = Knob / 2, width = Width - Knob; Value = (int)Math.Round((x - left) / Math.Max(1, width) * 100); }
+
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); dragging = true; SetFromX(e.X); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (dragging) SetFromX(e.X); }
+        protected override void OnMouseUp(MouseEventArgs e) { dragging = false; base.OnMouseUp(e); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Value += e.Delta > 0 ? 5 : -5; }
+        protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) Value -= 5;
+            if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) Value += 5;
+        }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? theme.Background);
+            float k = Knob, track = 4 * DeviceDpi / 96f, cy = Height / 2f;
+            float left = k / 2, width = Width - k, x = left + width * value / 100f;
+            using (var b = new SolidBrush(theme.Border)) g.FillRectangle(b, left, cy - track / 2, width, track);
+            using (var b = new SolidBrush(theme.Accent)) g.FillRectangle(b, left, cy - track / 2, x - left, track);
+            using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, x - k / 2, cy - k / 2, k, k);
+            using (var pen = new Pen(Focused ? theme.Accent : Theme.Mix(theme.Border, theme.SubText, 0.4f), Focused ? 2f : 1f)) g.DrawEllipse(pen, x - k / 2, cy - k / 2, k, k);
         }
     }
 
@@ -378,7 +473,7 @@ namespace ThockBar
             float dot = 12 * s;
             var dotRect = new RectangleF(card.X + 12 * s, card.Y + (card.Height - dot) / 2, dot, dot);
             using (var b = new SolidBrush(p.Stem)) g.FillEllipse(b, dotRect);
-            using (var pen = new Pen(Color.FromArgb(70, 128, 128, 128))) g.DrawEllipse(pen, dotRect);
+            using (var pen = new Pen(Color.FromArgb(150, Theme.SubText), 1f * s)) g.DrawEllipse(pen, dotRect); // keeps black stems visible in dark mode
 
             int textX = (int)(card.X + 34 * s), textW = (int)(card.Width - 44 * s);
             using (var bold = new Font("Segoe UI Semibold", 9.5f))
