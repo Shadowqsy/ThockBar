@@ -1,0 +1,54 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to attach the zip to a release when a v* tag is pushed
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test the core (pack parsing, release splitting, loudness)
+        run: dotnet test windows/ThockCore.Tests/ThockCore.Tests.csproj -c Release
+
+      - name: Build the app
+        run: dotnet publish windows/ThockBar/ThockBar.csproj -c Release -o out/ThockBar
+
+      - name: Check every bundled pack decodes and loads in ThockBar.exe
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'check-packs.txt'
+          $p = Start-Process -FilePath out/ThockBar/ThockBar.exe -ArgumentList '--check-packs', "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "pack check failed ($($p.ExitCode))" }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Get-ChildItem out/ThockBar -Recurse -Include *.pdb, *.xml | Remove-Item
+          Compress-Archive -Path out/ThockBar -DestinationPath ThockBar-Windows.zip
+          "{0:N1} MB" -f ((Get-Item ThockBar-Windows.zip).Length / 1MB)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThockBar-Windows
+          path: ThockBar-Windows.zip
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ThockBar-Windows.zip
+          generate_release_notes: true
