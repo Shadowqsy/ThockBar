@@ -19,7 +19,7 @@ namespace ThockBar
                 {
                     case ".ogg": using (var r = new VorbisWaveReader(path)) return ReadAll(r, rate);
                     case ".wav": using (var r = new WaveFileReader(path)) return ReadAll(r.ToSampleProvider(), rate);
-                    case ".mp3": using (var r = new Mp3FileReader(path)) return ReadAll(r.ToSampleProvider(), rate);
+                    case ".mp3": using (var r = new Mp3FileReaderBase(path, wf => new AcmMp3FrameDecompressor(wf))) return ReadAll(r.ToSampleProvider(), rate);
                 }
             }
             catch (Exception e) when (!(e is FileNotFoundException))
