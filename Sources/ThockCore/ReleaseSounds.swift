@@ -7,14 +7,14 @@ public enum ReleaseSounds {
     /// Finds the first later hit and returns the sample index to cut at (the quietest point
     /// before it), or nil if the clip holds a single hit.
     ///
-    /// A later hit must start >= 45 ms after the main peak (a key is held at least ~50 ms even
-    /// in a quick tap; earlier bumps are the case still ringing from the bottom-out), reach 15% of it (real releases are
+    /// A later hit must start more than 30 ms after the main peak (a fast tap's release comes
+    /// 33 ms or later; anything sooner is the same keystroke), reach 15% of it (real releases are
     /// often only 15-20% as loud; clean single clips stay under ~7%), and rise out of a dip
     /// below 40% of its level, so a sound's own decaying ring never counts as a second hit.
     ///
     /// The main hit is the first one reaching 30% of the loudest, moved to any louder hit within
-    /// 60 ms of it: a small first contact before the bottom-out is the same keystroke, while a
-    /// following keystroke that bled into the clip comes later and can be louder.
+    /// 30 ms of it: a small first contact before the bottom-out is the same keystroke, while a
+    /// release or a following keystroke comes later and can be louder.
     public static func splitPoint(_ s: [Float], sampleRate: Double) -> Int? {
         let w = max(1, Int(0.003 * sampleRate)) // 3 ms envelope steps
         guard s.count > w * 4 else { return nil }
@@ -32,14 +32,24 @@ public enum ReleaseSounds {
             let window = onset..<min(env.count, onset + Int((0.015 * sampleRate) / Double(w)) + 1)
             peakAt = window.max { env[$0] < env[$1] }!
         }
-        let sameStroke = Int((0.060 * sampleRate) / Double(w))
+        // A louder sound within 30 ms is the same keystroke (contact, then bottom-out). Between
+        // 30 and 45 ms it still is if the first sound is a quiet contact (Cherry: 35-59% of the
+        // bottom-out); a press nearly as loud as what follows is a fast tap, and what follows is
+        // its release (on some boards as loud as the press, from 33 ms on).
+        let sameStroke = Int((0.030 * sampleRate) / Double(w))
+        let contactReach = Int((0.045 * sampleRate) / Double(w))
+        func louderAhead(within steps: Int) -> Int? {
+            let ahead = (peakAt + 1)..<min(env.count, peakAt + steps + 1)
+            guard let i = ahead.max(by: { env[$0] < env[$1] }), env[i] > env[peakAt] else { return nil }
+            return i
+        }
         while true {
-            let ahead = (peakAt + 1)..<min(env.count, peakAt + sameStroke + 1)
-            guard let louder = ahead.max(by: { env[$0] < env[$1] }), env[louder] > env[peakAt] else { break }
-            peakAt = louder
+            if let i = louderAhead(within: sameStroke) { peakAt = i; continue }
+            if let i = louderAhead(within: contactReach), env[peakAt] < env[i] * 0.65 { peakAt = i; continue }
+            break
         }
         let peak = env[peakAt]
-        let minGap = Int((0.045 * sampleRate) / Double(w))
+        let minGap = sameStroke + 1
         // A later hit must rise out of its own silence: between it and the last sound at least
         // as loud there must be a dip below 40% of it. The ripples of a decaying ring don't.
         for j in (peakAt + minGap)..<max(peakAt + minGap, env.count) where env[j] >= peak * 0.15 {

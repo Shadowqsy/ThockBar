@@ -194,3 +194,29 @@ private func hit(_ s: inout [Float], at: Double, level: Float, rate: Double = 48
     }
     #expect(ReleaseSounds.splitPoint(clip, sampleRate: rate) == nil)
 }
+
+@Test func aFastTapsLoudReleaseIsSplitOff() throws {
+    // Some boards' upstroke is as loud as the press, ~33-40 ms later in a fast tap.
+    var clip = [Float](repeating: 0, count: Int(0.12 * 48_000))
+    hit(&clip, at: 0.010, level: 0.9)
+    hit(&clip, at: 0.045, level: 1.0)   // release, 35 ms later and slightly louder
+    let parts = ReleaseSounds.separate(clip, sampleRate: 48_000)
+    #expect(parts.release != nil, "the release must not stay inside the press")
+    #expect(Double(parts.press.count) / 48 < 45)
+}
+
+@Test func aContactSoundBeforeTheBottomOutStaysWithThePress() {
+    // A small contact up to 30 ms before the louder bottom-out is the same keystroke.
+    var clip = [Float](repeating: 0, count: Int(0.12 * 48_000))
+    hit(&clip, at: 0.005, level: 0.6)
+    hit(&clip, at: 0.030, level: 1.0)   // bottom-out, 25 ms later
+    #expect(ReleaseSounds.splitPoint(clip, sampleRate: 48_000) == nil)
+}
+
+@Test func aQuietContactUpTo45msBeforeTheBottomOutStaysWithThePress() {
+    // Cherry recordings: a contact at 35-59% of the bottom-out, up to ~39 ms before it.
+    var clip = [Float](repeating: 0, count: Int(0.12 * 48_000))
+    hit(&clip, at: 0.005, level: 0.45)
+    hit(&clip, at: 0.043, level: 1.0)   // bottom-out, 38 ms later
+    #expect(ReleaseSounds.splitPoint(clip, sampleRate: 48_000) == nil)
+}
