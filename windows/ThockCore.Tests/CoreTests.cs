@@ -300,3 +300,42 @@ public class GaplessTests
         Assert.Null(Mp4Gapless.Read(Encoding.ASCII.GetBytes("ftypM4A  no tag here")));
     }
 }
+
+public class ResamplerTests
+{
+    static float[] Sine(double hz, int rate, double seconds, float amp = 0.5f) =>
+        Enumerable.Range(0, (int)(rate * seconds)).Select(i => (float)(amp * Math.Sin(2 * Math.PI * hz * i / rate))).ToArray();
+
+    static double Rms(float[] v, int skip) { double s = 0; int n = 0; for (int i = skip; i < v.Length - skip; i++) { s += (double)v[i] * v[i]; n++; } return Math.Sqrt(s / n); }
+
+    [Theory]
+    [InlineData(1_000)]
+    [InlineData(10_000)]
+    [InlineData(18_000)]
+    public void KeepsTheLevelOfTonesUpTo18kHz(double hz)
+    {
+        var x = Sine(hz, 44_100, 0.2);
+        var y = Resampler.Convert(x, 44_100, 48_000);
+        Assert.Equal((long)x.Length * 48_000 / 44_100, y.Length);
+        double ratio = Rms(y, 200) / Rms(x, 200);
+        Assert.InRange(ratio, 0.97, 1.03);
+    }
+
+    [Fact]
+    public void KeepsTiming()
+    {
+        // A click at 100 ms stays at 100 ms.
+        var x = new float[44_100 / 5];
+        x[4_410] = 1f;
+        var y = Resampler.Convert(x, 44_100, 48_000);
+        int peak = Array.IndexOf(y, y.Max());
+        Assert.InRange(peak, 4_799, 4_801);
+    }
+
+    [Fact]
+    public void SameRateIsUntouched()
+    {
+        var x = Sine(440, 48_000, 0.01);
+        Assert.Same(x, Resampler.Convert(x, 48_000, 48_000));
+    }
+}

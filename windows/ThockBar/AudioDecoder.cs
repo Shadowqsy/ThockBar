@@ -64,66 +64,20 @@ namespace ThockBar
                 foreach (var v in native) { peak = Math.Max(peak, Math.Abs(v)); sum += (double)v * v; }
                 LevelReport($"{channels} ch {source.WaveFormat.SampleRate} Hz {source.WaveFormat.Encoding} {native.Count / channels} frames peak {peak:0.0000} rms {Math.Sqrt(sum / Math.Max(1, native.Count)):0.00000}");
             }
-            ISampleProvider buffered = new BufferProvider(native.ToArray(), source.WaveFormat);
-            ISampleProvider mono = channels == 1 ? buffered : new DownmixToMono(buffered);
-            if (mono.WaveFormat.SampleRate != rate) mono = new WdlResamplingSampleProvider(mono, rate);
-            var output = new List<float>(rate * 4);
-            var buffer = new float[rate];
-            int n;
-            while ((n = mono.Read(buffer, 0, buffer.Length)) > 0)
-                for (int i = 0; i < n; i++) output.Add(buffer[i]);
-            return output.ToArray();
-        }
-
-        /// <summary>Plays back samples already in memory.</summary>
-        sealed class BufferProvider : ISampleProvider
-        {
-            readonly float[] data;
-            int pos;
-            public WaveFormat WaveFormat { get; }
-            public BufferProvider(float[] data, WaveFormat source)
+            // Mix to mono, then convert the rate with a high-quality resampler (see Resampler).
+            float[] mono;
+            if (channels == 1) mono = native.ToArray();
+            else
             {
-                this.data = data;
-                WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(source.SampleRate, source.Channels);
-            }
-            public int Read(float[] buffer, int offset, int count)
-            {
-                int n = Math.Min(count, data.Length - pos);
-                Array.Copy(data, pos, buffer, offset, n);
-                pos += n;
-                return n;
-            }
-        }
-
-        /// <summary>Averages all channels into one.</summary>
-        sealed class DownmixToMono : ISampleProvider
-        {
-            readonly ISampleProvider source;
-            readonly int channels;
-            float[] buffer = new float[0];
-            public WaveFormat WaveFormat { get; }
-
-            public DownmixToMono(ISampleProvider source)
-            {
-                this.source = source;
-                channels = source.WaveFormat.Channels;
-                WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(source.WaveFormat.SampleRate, 1);
-            }
-
-            public int Read(float[] dest, int offset, int count)
-            {
-                int need = count * channels;
-                if (buffer.Length < need) buffer = new float[need];
-                int got = source.Read(buffer, 0, need);
-                int frames = got / channels;
-                for (int f = 0; f < frames; f++)
+                mono = new float[native.Count / channels];
+                for (int f = 0; f < mono.Length; f++)
                 {
-                    float sum = 0;
-                    for (int c = 0; c < channels; c++) sum += buffer[f * channels + c];
-                    dest[offset + f] = sum / channels;
+                    float sumCh = 0;
+                    for (int c = 0; c < channels; c++) sumCh += native[f * channels + c];
+                    mono[f] = sumCh / channels;
                 }
-                return frames;
             }
+            return Resampler.Convert(mono, source.WaveFormat.SampleRate, rate);
         }
     }
 }
