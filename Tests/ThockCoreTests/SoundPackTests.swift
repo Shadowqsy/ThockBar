@@ -220,3 +220,42 @@ private func hit(_ s: inout [Float], at: Double, level: Float, rate: Double = 48
     hit(&clip, at: 0.043, level: 1.0)   // bottom-out, 38 ms later
     #expect(ReleaseSounds.splitPoint(clip, sampleRate: 48_000) == nil)
 }
+
+// MARK: - Loudness
+
+@Test func quietAndLoudPacksEndUpEquallyLoud() {
+    var press = [Float](repeating: 0, count: Int(0.1 * 48_000))
+    hit(&press, at: 0.005, level: 0.3)
+    let quiet = press.map { $0 * 0.1 }, loud = press.map { $0 * 1.5 }   // 23.5 dB apart
+    let lq = Loudness.strike(Loudness.apply(Loudness.packGain(presses: [quiet], sampleRate: 48_000), to: quiet), sampleRate: 48_000)
+    let ll = Loudness.strike(Loudness.apply(Loudness.packGain(presses: [loud], sampleRate: 48_000), to: loud), sampleRate: 48_000)
+    #expect(abs(lq - ll) / ll < 0.05, "quiet \(lq) vs loud \(ll)")
+    #expect(abs(ll - Loudness.target) / Loudness.target < 0.05)
+}
+
+@Test func normalizingNeverClips() {
+    // A spiky clip: low average level but a sharp peak.
+    var press = [Float](repeating: 0, count: Int(0.1 * 48_000))
+    press[2_000] = 0.6
+    hit(&press, at: 0.005, level: 0.02)
+    let g = Loudness.packGain(presses: [press], sampleRate: 48_000)
+    #expect(g > 1)
+    #expect(Loudness.apply(g, to: press).map(abs).max()! <= 0.951)
+}
+
+@Test func oneLoudClipDoesNotHoldThePackBack() {
+    var press = [Float](repeating: 0, count: Int(0.1 * 48_000))
+    hit(&press, at: 0.005, level: 0.05)
+    var stray = [Float](repeating: 0, count: Int(0.1 * 48_000))
+    hit(&stray, at: 0.005, level: 1.0)
+    let g = Loudness.packGain(presses: [press, press, press, stray], sampleRate: 48_000)
+    let normal = Loudness.strike(Loudness.apply(g, to: press), sampleRate: 48_000)
+    #expect(abs(normal - Loudness.target) / Loudness.target < 0.05)
+    #expect(Loudness.apply(g, to: stray).map(abs).max()! <= 0.951)
+}
+
+@Test func nearSilentPacksAreNotBlownUp() {
+    var press = [Float](repeating: 0, count: Int(0.1 * 48_000))
+    hit(&press, at: 0.005, level: 0.0001)
+    #expect(Loudness.packGain(presses: [press], sampleRate: 48_000) <= 20)
+}

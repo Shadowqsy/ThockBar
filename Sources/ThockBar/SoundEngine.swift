@@ -136,7 +136,12 @@ final class SoundEngine {
             let b = min(all.count, seg.endMs.map { Int($0 / 1000 * rate) } ?? all.count)
             return b > a ? Array(all[a..<b]) : nil
         }
-        func makeBuffer(_ x: [Float]) -> AVAudioPCMBuffer? {
+        // Even out loudness between packs: one gain per pack, from its typical press.
+        let pressClips = Set(pack.keys.values.map(\.press)).compactMap(samples)
+            .map { ReleaseSounds.separate($0, sampleRate: rate).press }
+        let gain = Loudness.packGain(presses: pressClips, sampleRate: rate)
+        func makeBuffer(_ raw: [Float]) -> AVAudioPCMBuffer? {
+            let x = Loudness.apply(gain, to: raw)
             guard !x.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(x.count)) else { return nil }
             buf.frameLength = AVAudioFrameCount(x.count)
             let out = buf.floatChannelData![0]
@@ -201,7 +206,7 @@ final class SoundEngine {
             sounds[code] = Sounds(press: press, release: release)
         }
         if sounds.isEmpty { throw SoundPackError.noKeys }
-        log.notice("releases: \(releaseCache.count, privacy: .public) recorded, \(splitCount, privacy: .public) split from taps, \(needRelease.count - derivedCount, privacy: .public) keys borrowed, \(derivedCount, privacy: .public) derived")
+        log.notice("gain \(String(format: "%.2f", gain), privacy: .public)x; releases: \(releaseCache.count, privacy: .public) recorded, \(splitCount, privacy: .public) split from taps, \(needRelease.count - derivedCount, privacy: .public) keys borrowed, \(derivedCount, privacy: .public) derived")
         return (pack, sounds)
     }
 
