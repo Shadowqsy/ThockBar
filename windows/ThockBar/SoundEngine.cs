@@ -77,8 +77,28 @@ namespace ThockBar
             });
         }
 
+        /// <summary>How many key events reached the engine (for the smoke test; never which keys).</summary>
+        public int KeyEvents;
+
         /// <summary>Called from the keyboard hook: queue the key's press or release sound.</summary>
-        public void Play(int vk, bool extended, bool down) => Post(() => PlayNow(KeyCodes.FromVirtualKey(vk, extended), down));
+        public void Play(int vk, bool extended, bool down)
+        {
+            Interlocked.Increment(ref KeyEvents);
+            Post(() => PlayNow(KeyCodes.FromVirtualKey(vk, extended), down));
+        }
+
+        /// <summary>Mixes one key's press offline and returns the loudest output sample (smoke test).</summary>
+        public float RenderTest(string code)
+        {
+            KeyAudio key;
+            lock (gate) key = sounds?.For(code, pack);
+            if (key == null) return 0;
+            var m = new Mixer(44_100, 2, Rate, MaxVoices);
+            m.Add(key.Press, 1f, 1f);
+            var buffer = new float[44_100 * 2 / 4];
+            m.Read(buffer, 0, buffer.Length);
+            return buffer.Max(x => Math.Abs(x));
+        }
 
         /// <summary>A press and release of a letter key, for previewing a pack.</summary>
         public void Preview()

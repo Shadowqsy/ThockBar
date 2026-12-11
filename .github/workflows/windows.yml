@@ -35,6 +35,20 @@ jobs:
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "pack check failed ($($p.ExitCode))" }
 
+      - name: Smoke test (window, keyboard hook, mixer)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $PWD 'smoke'
+          $p = Start-Process -FilePath out/ThockBar/ThockBar.exe -ArgumentList '--smoke-test', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'report.txt')
+          if ($p.ExitCode -ne 0) { throw "smoke test failed ($($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: smoke/
+
       - name: Package
         shell: pwsh
         run: |

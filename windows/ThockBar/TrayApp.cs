@@ -23,7 +23,10 @@ namespace ThockBar
         public string SelectedId { get; private set; }
         public string LoadedName { get; private set; }
 
-        public TrayApp()
+        internal PopupForm Popup => popup;
+        internal SoundEngine Engine => engine;
+
+        public TrayApp(bool smokeTest = false)
         {
             Icon icon;
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("ThockBar.app.ico"))
@@ -65,7 +68,7 @@ namespace ThockBar
             LoadSelected(preview: false);
             SetEnabled(Settings.Enabled);
 
-            if (!Settings.WelcomeShown)
+            if (!smokeTest && !Settings.WelcomeShown)
             {
                 Settings.WelcomeShown = true;
                 tray.ShowBalloonTip(8000, "ThockBar is running",
@@ -159,8 +162,9 @@ namespace ThockBar
             popup.RefreshState();
         }
 
-        void ShowPopup()
+        internal void ShowPopup()
         {
+            PackLibrary.Invalidate(); // pick up packs added or removed in File Explorer
             popup.ReloadPacks();
             popup.ShowNearTray();
         }

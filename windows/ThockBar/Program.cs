@@ -13,6 +13,8 @@ namespace ThockBar
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Contains("--smoke-test"))
+                return SmokeTest.Run(args.SkipWhile(a => a != "--smoke-test").Skip(1).FirstOrDefault() ?? "smoke");
             if (args.Contains("--check-packs"))
             {
                 var rest = args.SkipWhile(a => a != "--check-packs").Skip(1).ToArray();

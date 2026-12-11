@@ -120,13 +120,25 @@ namespace ThockBar
             using (var pen = new Pen(theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
 
-        /// <summary>Opens above the tray (or wherever the taskbar is), inside the screen's work area.</summary>
+        /// <summary>
+        /// Opens by the tray: next to the pointer when it's on the taskbar (a tray click), otherwise
+        /// in the screen corner next to the taskbar. Always inside the screen's work area.
+        /// </summary>
         public void ShowNearTray()
         {
             ApplyTheme();
             RefreshState();
             var cursor = Cursor.Position;
-            var area = Screen.FromPoint(cursor).WorkingArea;
+            var screen = Screen.FromPoint(cursor);
+            var area = screen.WorkingArea;
+            bool onTaskbar = screen.Bounds.Contains(cursor) && !area.Contains(cursor);
+            if (!onTaskbar)
+            {
+                // Corner nearest the taskbar (bottom-right on a default setup).
+                cursor = new Point(area.Right, area.Bottom);
+                if (area.Top > screen.Bounds.Top) cursor.Y = area.Top;      // taskbar at the top
+                if (area.Left > screen.Bounds.Left) cursor.X = area.Left;   // taskbar on the left
+            }
             int x = Math.Min(Math.Max(cursor.X - Width / 2, area.Left + 8), area.Right - Width - 8);
             int y = Math.Min(Math.Max(cursor.Y - Height - 12, area.Top + 8), area.Bottom - Height - 8);
             Location = new Point(x, y);
@@ -207,16 +219,21 @@ namespace ThockBar
     sealed class Theme
     {
         public Color Background, Card, CardHover, Text, SubText, Border, Accent;
+        /// <summary>Overrides the Windows setting (smoke test screenshots).</summary>
+        public static bool? Force;
 
         public static Theme Current()
         {
-            bool dark = false;
-            try
+            bool dark = Force ?? false;
+            if (Force == null)
             {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                    dark = k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                        dark = k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+                }
+                catch { }
             }
-            catch { }
             return dark
                 ? new Theme { Background = Color.FromArgb(32, 32, 34), Card = Color.FromArgb(44, 44, 48), CardHover = Color.FromArgb(56, 56, 62),
                               Text = Color.FromArgb(240, 240, 242), SubText = Color.FromArgb(160, 160, 168), Border = Color.FromArgb(64, 64, 70),

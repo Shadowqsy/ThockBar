@@ -44,7 +44,18 @@ namespace ThockBar
         public static string BundledDir => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Packs");
         public static string UserDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ThockBar", "Packs");
 
+        static List<PackEntry> cache;
+        static readonly object CacheGate = new object();
+
+        /// <summary>Every pack, bundled first. Cached; call Invalidate after the pack folders change.</summary>
         public static List<PackEntry> All()
+        {
+            lock (CacheGate) return cache ?? (cache = Scan());
+        }
+
+        public static void Invalidate() { lock (CacheGate) cache = null; }
+
+        static List<PackEntry> Scan()
         {
             var output = new List<PackEntry>();
             foreach (var b in Bundled)
@@ -115,6 +126,7 @@ namespace ThockBar
                 var name = baseName;
                 for (int n = 2; Directory.Exists(Path.Combine(UserDir, name)); n++) name = baseName + "-" + n;
                 CopyDirectory(source, Path.Combine(UserDir, name));
+                Invalidate();
                 Log.Write($"imported pack \"{pack.Name}\" as {name}");
                 return "user:" + name;
             }
@@ -129,6 +141,7 @@ namespace ThockBar
         {
             if (entry.IsBundled) return;
             Directory.Delete(entry.Folder, true);
+            Invalidate();
         }
 
         static void ExtractZip(string zipPath, string dest)
