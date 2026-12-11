@@ -96,3 +96,58 @@ import AVFoundation
         }
     }
 }
+
+// MARK: - Release sounds
+
+/// A decaying noise "hit" starting at `at` seconds.
+private func hit(_ s: inout [Float], at: Double, level: Float, rate: Double = 48_000) {
+    var g = SystemRandomNumberGenerator()
+    let start = Int(at * rate)
+    for i in start..<min(s.count, start + Int(0.03 * rate)) {
+        s[i] += level * Float.random(in: -1...1, using: &g) * exp(-Float(i - start) / Float(0.005 * rate))
+    }
+}
+
+@Test func findsTheReleaseInsideATapClip() throws {
+    var clip = [Float](repeating: 0, count: Int(0.2 * 48_000))
+    hit(&clip, at: 0.005, level: 1.0)   // press
+    hit(&clip, at: 0.095, level: 0.4)   // release, 90 ms later
+    let split = try #require(ReleaseSounds.splitPoint(clip, sampleRate: 48_000))
+    let ms = Double(split) / 48
+    #expect(ms > 30 && ms < 95, "split at \(ms) ms should fall between the two hits")
+}
+
+@Test func doesNotSplitASinglePressClip() {
+    var clip = [Float](repeating: 0, count: Int(0.2 * 48_000))
+    hit(&clip, at: 0.005, level: 1.0)
+    hit(&clip, at: 0.090, level: 0.1)   // faint rattle, below the 25% threshold
+    #expect(ReleaseSounds.splitPoint(clip, sampleRate: 48_000) == nil)
+}
+
+@Test func derivedReleaseIsShorterAndQuieterThanThePress() {
+    var press = [Float](repeating: 0, count: Int(0.15 * 48_000))
+    hit(&press, at: 0.002, level: 1.0)
+    let release = ReleaseSounds.derive(fromPress: press, sampleRate: 48_000)
+    let rms = { (v: [Float]) in sqrt(v.reduce(0) { $0 + Double($1 * $1) } / Double(v.count)) }
+    #expect(!release.isEmpty && release.count <= Int(0.06 * 48_000))
+    let ratio = rms(release) / rms(Array(press.prefix(release.count)))
+    #expect(ratio > 0.2 && ratio < 0.4, "release level \(ratio)x of press")
+}
+
+@Test func properlySplitBundledClipsAreNotSplitAgain() throws {
+    // The bundled Cherry MX pack already has separate press and release clips.
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Resources/Packs/cherrymx-black-pbt").standardizedFileURL
+    let pack = try SoundPack(configData: Data(contentsOf: folder.appendingPathComponent("config.json")))
+    let file = try AVAudioFile(forReading: folder.appendingPathComponent("sound.m4a"))
+    let buf = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+    try file.read(into: buf)
+    let samples = Array(UnsafeBufferPointer(start: buf.floatChannelData![0], count: Int(buf.frameLength)))
+    let rate = file.processingFormat.sampleRate
+    var split = 0
+    for ks in Set(pack.keys.values.map(\.press)) {
+        let a = Int(ks.startMs / 1000 * rate), b = min(samples.count, Int(ks.endMs! / 1000 * rate))
+        if ReleaseSounds.splitPoint(Array(samples[a..<b]), sampleRate: rate) != nil { split += 1 }
+    }
+    #expect(split == 0, "\(split) clean press clips were wrongly split")
+}

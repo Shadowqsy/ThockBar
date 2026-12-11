@@ -129,29 +129,79 @@ final class SoundEngine {
         for file in pack.audioFiles {
             audio[file] = try decodeFile(folder.appendingPathComponent(file), to: format)
         }
-        var cache: [Segment: AVAudioPCMBuffer] = [:]
-        func buffer(_ seg: Segment) -> AVAudioPCMBuffer? {
-            if let b = cache[seg] { return b }
-            guard let samples = audio[seg.file] else { return nil }
-            let a = max(0, Int(seg.startMs / 1000 * format.sampleRate))
-            let b = min(samples.count, seg.endMs.map { Int($0 / 1000 * format.sampleRate) } ?? samples.count)
-            guard b > a, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(b - a)) else { return nil }
-            buf.frameLength = AVAudioFrameCount(b - a)
+        let rate = format.sampleRate
+        func samples(_ seg: Segment) -> [Float]? {
+            guard let all = audio[seg.file] else { return nil }
+            let a = max(0, Int(seg.startMs / 1000 * rate))
+            let b = min(all.count, seg.endMs.map { Int($0 / 1000 * rate) } ?? all.count)
+            return b > a ? Array(all[a..<b]) : nil
+        }
+        func makeBuffer(_ x: [Float]) -> AVAudioPCMBuffer? {
+            guard !x.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(x.count)) else { return nil }
+            buf.frameLength = AVAudioFrameCount(x.count)
             let out = buf.floatChannelData![0]
-            for i in 0..<(b - a) { out[i] = samples[a + i] }
             // Short fades so slices never click.
-            let n = b - a, fin = min(n, 24), fout = min(n, 144)
+            let n = x.count, fin = min(n, 24), fout = min(n, 144)
+            for i in 0..<n { out[i] = x[i] }
             for i in 0..<fin { out[i] *= Float(i) / Float(fin) }
             for k in 0..<fout { out[n - 1 - k] *= Float(k) / Float(fout) }
-            cache[seg] = buf
             return buf
         }
+
+        // 1. Press and release per distinct press clip. A recorded release is used as is;
+        //    otherwise a release hiding inside the press clip (a recorded tap) is split out.
+        struct Clip { let press: AVAudioPCMBuffer; let release: AVAudioPCMBuffer?; let pressSamples: [Float] }
+        var clips: [Segment: Clip] = [:]
+        var releaseCache: [Segment: AVAudioPCMBuffer] = [:]
         var sounds: [String: Sounds] = [:]
-        for (code, ks) in pack.keys {
-            guard let press = buffer(ks.press) else { continue }
-            sounds[code] = Sounds(press: press, release: ks.release.flatMap(buffer))
+        var needRelease: [(code: String, pressSamples: [Float], press: AVAudioPCMBuffer)] = []
+        var realReleases: [AVAudioPCMBuffer] = []
+        var splitCount = 0
+        for code in pack.keys.keys.sorted() {
+            let ks = pack.keys[code]!
+            let clip: Clip
+            if let c = clips[ks.press] {
+                clip = c
+            } else {
+                guard let x = samples(ks.press) else { continue }
+                if ks.release == nil, let cut = ReleaseSounds.splitPoint(x, sampleRate: rate),
+                   let p = makeBuffer(Array(x[..<cut])), let r = makeBuffer(Array(x[cut...])) {
+                    clip = Clip(press: p, release: r, pressSamples: Array(x[..<cut]))
+                    realReleases.append(r)
+                    splitCount += 1
+                } else if let p = makeBuffer(x) {
+                    clip = Clip(press: p, release: nil, pressSamples: x)
+                } else { continue }
+                clips[ks.press] = clip
+            }
+            var release = clip.release
+            if let seg = ks.release {
+                if let r = releaseCache[seg] { release = r }
+                else if let x = samples(seg), let r = makeBuffer(x) { releaseCache[seg] = r; realReleases.append(r); release = r }
+            }
+            if let release {
+                sounds[code] = Sounds(press: clip.press, release: release)
+            } else {
+                needRelease.append((code, clip.pressSamples, clip.press))
+            }
+        }
+
+        // 2. Keys still without a release borrow a real one recorded on the same keyboard;
+        //    only a pack with no recorded releases at all gets ones derived from its presses.
+        var derivedCount = 0
+        for (code, pressSamples, press) in needRelease {
+            let release: AVAudioPCMBuffer?
+            if !realReleases.isEmpty {
+                let h = code.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fffffff }
+                release = realReleases[h % realReleases.count]
+            } else {
+                release = makeBuffer(ReleaseSounds.derive(fromPress: pressSamples, sampleRate: rate))
+                derivedCount += 1
+            }
+            sounds[code] = Sounds(press: press, release: release)
         }
         if sounds.isEmpty { throw SoundPackError.noKeys }
+        log.notice("releases: \(releaseCache.count, privacy: .public) recorded, \(splitCount, privacy: .public) split from taps, \(needRelease.count - derivedCount, privacy: .public) keys borrowed, \(derivedCount, privacy: .public) derived")
         return (pack, sounds)
     }
 
