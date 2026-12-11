@@ -3,10 +3,18 @@ import Foundation
 /// Gives every key a release sound, even in packs that only recorded presses.
 public enum ReleaseSounds {
     /// Many community packs record a quick tap as one "press" clip, so the key's real release
-    /// sits inside it ~80-120 ms after the press. Finds that second hit and returns the sample
-    /// index to split at (the quietest point between the two hits), or nil if there is none.
+    /// sits inside it ~80-120 ms after the press; some clips also catch the next keystroke.
+    /// Finds the first later hit and returns the sample index to cut at (the quietest point
+    /// before it), or nil if the clip holds a single hit.
     ///
-    /// A second hit must reach 25% of the press peak and start at least 40 ms after it.
+    /// A later hit must start >= 45 ms after the main peak (a key is held at least ~50 ms even
+    /// in a quick tap; earlier bumps are the case still ringing from the bottom-out), reach 15% of it (real releases are
+    /// often only 15-20% as loud; clean single clips stay under ~7%), and rise out of a dip
+    /// below 40% of its level, so a sound's own decaying ring never counts as a second hit.
+    ///
+    /// The main hit is the first one reaching 30% of the loudest, moved to any louder hit within
+    /// 60 ms of it: a small first contact before the bottom-out is the same keystroke, while a
+    /// following keystroke that bled into the clip comes later and can be louder.
     public static func splitPoint(_ s: [Float], sampleRate: Double) -> Int? {
         let w = max(1, Int(0.003 * sampleRate)) // 3 ms envelope steps
         guard s.count > w * 4 else { return nil }
@@ -18,15 +26,45 @@ public enum ReleaseSounds {
             env.append(m)
             i += w
         }
-        guard let peak = env.max(), peak > 0, let peakAt = env.firstIndex(of: peak) else { return nil }
-        let minGap = Int((0.040 * sampleRate) / Double(w))
-        guard peakAt + minGap < env.count else { return nil }
-        let tail = env[(peakAt + minGap)...]
-        guard let second = tail.max(), second >= peak * 0.25, let secondAt = tail.firstIndex(of: second) else { return nil }
-        // Split at the quietest step between the two hits, so the release keeps its attack.
-        let between = env[peakAt...secondAt]
-        guard let quietAt = between.indices.min(by: { env[$0] < env[$1] }) else { return nil }
-        return quietAt * w
+        guard let loudest = env.max(), loudest > 0 else { return nil }
+        var peakAt = env.firstIndex(of: loudest)!
+        if let onset = env.firstIndex(where: { $0 >= loudest * 0.3 }) {
+            let window = onset..<min(env.count, onset + Int((0.015 * sampleRate) / Double(w)) + 1)
+            peakAt = window.max { env[$0] < env[$1] }!
+        }
+        let sameStroke = Int((0.060 * sampleRate) / Double(w))
+        while true {
+            let ahead = (peakAt + 1)..<min(env.count, peakAt + sameStroke + 1)
+            guard let louder = ahead.max(by: { env[$0] < env[$1] }), env[louder] > env[peakAt] else { break }
+            peakAt = louder
+        }
+        let peak = env[peakAt]
+        let minGap = Int((0.045 * sampleRate) / Double(w))
+        // A later hit must rise out of its own silence: between it and the last sound at least
+        // as loud there must be a dip below 40% of it. The ripples of a decaying ring don't.
+        for j in (peakAt + minGap)..<max(peakAt + minGap, env.count) where env[j] >= peak * 0.15 {
+            var k = j - 1, quietAt = j
+            while k > peakAt, env[k] < env[j] {
+                if env[k] < env[quietAt] { quietAt = k }
+                k -= 1
+            }
+            if quietAt < j, env[quietAt] < env[j] * 0.4 { return quietAt * w }
+        }
+        return nil
+    }
+
+    /// Splits a press clip into its press and, if the clip holds one, the release recorded
+    /// after it. Both parts keep only their first hit, so a key never sounds twice.
+    public static func separate(_ s: [Float], sampleRate: Double) -> (press: [Float], release: [Float]?) {
+        guard let cut = splitPoint(s, sampleRate: sampleRate) else { return (s, nil) }
+        let tail = trimToFirstHit(Array(s[cut...]), sampleRate: sampleRate)
+        return (Array(s[..<cut]), tail.isEmpty ? nil : tail)
+    }
+
+    /// Drops anything after a clip's first hit (e.g. the next keystroke bleeding in).
+    public static func trimToFirstHit(_ s: [Float], sampleRate: Double) -> [Float] {
+        guard let cut = splitPoint(s, sampleRate: sampleRate) else { return s }
+        return Array(s[..<cut])
     }
 
     /// Fallback for packs with no recorded releases at all: derive the upstroke from the

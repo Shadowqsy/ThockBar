@@ -120,7 +120,7 @@ private func hit(_ s: inout [Float], at: Double, level: Float, rate: Double = 48
 @Test func doesNotSplitASinglePressClip() {
     var clip = [Float](repeating: 0, count: Int(0.2 * 48_000))
     hit(&clip, at: 0.005, level: 1.0)
-    hit(&clip, at: 0.090, level: 0.1)   // faint rattle, below the 25% threshold
+    hit(&clip, at: 0.090, level: 0.05)  // faint rattle, below the 15% threshold
     #expect(ReleaseSounds.splitPoint(clip, sampleRate: 48_000) == nil)
 }
 
@@ -150,4 +150,47 @@ private func hit(_ s: inout [Float], at: Double, level: Float, rate: Double = 48
         if ReleaseSounds.splitPoint(Array(samples[a..<b]), sampleRate: rate) != nil { split += 1 }
     }
     #expect(split == 0, "\(split) clean press clips were wrongly split")
+}
+
+@Test func aQuietReleaseInsideThePressIsStillSplitOff() throws {
+    // Releases are often only 15-20% as loud as the press; leaving them in means a double sound.
+    var clip = [Float](repeating: 0, count: Int(0.2 * 48_000))
+    hit(&clip, at: 0.005, level: 1.0)
+    hit(&clip, at: 0.090, level: 0.18)
+    let parts = ReleaseSounds.separate(clip, sampleRate: 48_000)
+    let release = try #require(parts.release)
+    #expect(Double(parts.press.count) / 48 < 90, "press must end before the release hit")
+    #expect(ReleaseSounds.splitPoint(parts.press, sampleRate: 48_000) == nil, "press has one hit")
+    #expect(ReleaseSounds.splitPoint(release, sampleRate: 48_000) == nil, "release has one hit")
+}
+
+@Test func strayHitsAfterTheReleaseAreTrimmed() {
+    // Press, release, then the next keystroke bleeding into the clip.
+    var clip = [Float](repeating: 0, count: Int(0.3 * 48_000))
+    hit(&clip, at: 0.005, level: 1.0)
+    hit(&clip, at: 0.090, level: 0.4)
+    hit(&clip, at: 0.200, level: 0.9)
+    let parts = ReleaseSounds.separate(clip, sampleRate: 48_000)
+    #expect(parts.release.map { ReleaseSounds.splitPoint($0, sampleRate: 48_000) == nil } == true)
+    #expect(Double(parts.press.count + (parts.release?.count ?? 0)) / 48 < 200)
+}
+
+@Test func trimKeepsOnlyTheFirstHitOfARecordedRelease() {
+    var clip = [Float](repeating: 0, count: Int(0.2 * 48_000))
+    hit(&clip, at: 0.003, level: 0.5)
+    hit(&clip, at: 0.080, level: 0.3)
+    let trimmed = ReleaseSounds.trimToFirstHit(clip, sampleRate: 48_000)
+    #expect(Double(trimmed.count) / 48 < 80)
+    #expect(ReleaseSounds.splitPoint(trimmed, sampleRate: 48_000) == nil)
+}
+
+@Test func aRingingThockIsNotCutShort() {
+    // A long thock whose decay wobbles up and down is one hit, not several.
+    let rate = 48_000.0
+    var clip = [Float](repeating: 0, count: Int(0.1 * rate))
+    for i in clip.indices {
+        let t = Double(i) / rate
+        clip[i] = Float(exp(-t / 0.025) * (0.7 + 0.3 * sin(2 * .pi * 40 * t)) * sin(2 * .pi * 180 * t))
+    }
+    #expect(ReleaseSounds.splitPoint(clip, sampleRate: rate) == nil)
 }

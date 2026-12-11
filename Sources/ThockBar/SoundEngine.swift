@@ -164,20 +164,20 @@ final class SoundEngine {
                 clip = c
             } else {
                 guard let x = samples(ks.press) else { continue }
-                if ks.release == nil, let cut = ReleaseSounds.splitPoint(x, sampleRate: rate),
-                   let p = makeBuffer(Array(x[..<cut])), let r = makeBuffer(Array(x[cut...])) {
-                    clip = Clip(press: p, release: r, pressSamples: Array(x[..<cut]))
-                    realReleases.append(r)
-                    splitCount += 1
-                } else if let p = makeBuffer(x) {
-                    clip = Clip(press: p, release: nil, pressSamples: x)
-                } else { continue }
+                // Always cut a second hit off the press; it becomes the release only if the
+                // key has no recorded one (otherwise key-up would play a second release).
+                let parts = ReleaseSounds.separate(x, sampleRate: rate)
+                guard let p = makeBuffer(parts.press) else { continue }
+                let r = parts.release.flatMap(makeBuffer)
+                if parts.release != nil { splitCount += 1 }
+                if let r, ks.release == nil { realReleases.append(r) }
+                clip = Clip(press: p, release: r, pressSamples: parts.press)
                 clips[ks.press] = clip
             }
             var release = clip.release
             if let seg = ks.release {
                 if let r = releaseCache[seg] { release = r }
-                else if let x = samples(seg), let r = makeBuffer(x) { releaseCache[seg] = r; realReleases.append(r); release = r }
+                else if let x = samples(seg), let r = makeBuffer(ReleaseSounds.trimToFirstHit(x, sampleRate: rate)) { releaseCache[seg] = r; realReleases.append(r); release = r }
             }
             if let release {
                 sounds[code] = Sounds(press: clip.press, release: release)
